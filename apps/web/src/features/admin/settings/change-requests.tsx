@@ -4,7 +4,6 @@ import { useState } from 'react'
 import { useApi } from '../../../components/api-provider'
 import { Button } from '../../../components/button'
 import { RequestCard } from '../../../components/request-card'
-import { LoadingState } from '../../../components/states'
 import { StatusBadge } from '../../../components/status-badge'
 import { useToast } from '../../../components/toast'
 import { ApiError } from '../../../lib/api'
@@ -136,13 +135,14 @@ export function ChangeRequestsSection({ requests, onChanged }: { readonly reques
   const [action, setAction] = useState<Action | null>(null)
   const now = useNow(MINUTE_MS)
   const list = requests.data ?? []
+  // Nothing waits, nothing is shown: an empty card above the settings is 200 px of nothing (S-08).
+  if (requests.error === null && requests.data !== null && list.length === 0) return null
+  if (requests.error === null && requests.data === null) return null
   return (
     <section className={SECTION_CARD} aria-labelledby="change-requests-title">
       <SectionTitle id="change-requests-title" icon="pending_actions" title="Changes waiting for approval" />
-      <p className={NOTE}>Money policy changes take effect only after a Finance approver who did not request them approves; downline depth masking after the DPO approves.</p>
-      {requests.loading && <LoadingState label="Loading changes waiting for approval" />}
+      <p className={NOTE}>A change to a money, privacy or plan-filing setting takes effect only after a second person approves it: Finance, the DPO or a market sign-off holder.</p>
       {requests.error !== null && <LoadFailure error={requests.error} onRetry={requests.reload} section />}
-      {requests.data !== null && list.length === 0 && <p className={NOTE}>No change is waiting for approval.</p>}
       {list.length > 0 && (
         <ul aria-label="Changes waiting for approval" className="flex flex-col gap-space-md">
           {list.map((request) => <ChangeRequestCard key={request.id} request={request} single={list.length === 1} onAction={setAction} now={now} />)}

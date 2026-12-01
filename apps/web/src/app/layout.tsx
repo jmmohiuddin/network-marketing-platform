@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { connection } from 'next/server'
 import type { ReactNode } from 'react'
-import 'material-symbols/outlined.css'
+import '../styles/material-symbols.css'
 import { ApiProvider } from '../components/api-provider'
 import { ToastProvider } from '../components/toast'
 import { stepUpWords } from '../features/portal/format'

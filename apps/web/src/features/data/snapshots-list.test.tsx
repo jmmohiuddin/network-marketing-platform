@@ -27,7 +27,7 @@ describe('SnapshotsList', () => {
     const fetchMock = fetchRoutes(['GET', /^\/v1\/compliance\/snapshots\?/, () => page(++calls === 1 ? 'computing' : 'ready')])
     renderWithProviders(withSession(<SnapshotsList />, ['compliance.read']), fetchMock)
     expect(await screen.findByText('Computing')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '2025-01 to 2025-12' }).getAttribute('href')).toBe('/compliance/snapshots/s1')
+    expect(screen.getByRole('link', { name: /^2025-01 to 2025-12/ }).getAttribute('href')).toBe('/compliance/snapshots/s1')
     expect(screen.getByRole('cell', { name: 'Germany (DE)' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create snapshot' })).toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS))

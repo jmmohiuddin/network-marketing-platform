@@ -201,7 +201,7 @@ export function SavedViewsBar({ list, current, activeId, onApply, applyDefault }
   return (
     <div className="flex flex-wrap items-center gap-space-xs" data-testid="saved-views">
       {items.length > 0 && <RowMenu label="Saved views" text="Saved views" icon="bookmarks" items={items} busy={busy || views.data === null} />}
-      <span className="font-body-sm text-body-sm text-secondary" aria-live="polite">{status}</span>
+      <span className={active === undefined ? 'sr-only' : 'font-body-sm text-body-sm text-secondary'} aria-live="polite">{status}</span>
       {problem !== null && <div className="basis-full"><Banner tone="danger">{problem}</Banner></div>}
       {dialog?.kind === 'save' && <ViewDialog list={list} current={current} onClose={close} onSaved={(view) => saved(view, `View ${view.name} saved.`)} />}
       {dialog?.kind === 'rename' && <ViewDialog list={list} current={current} view={dialog.view} onClose={close} onSaved={(view) => saved(view, `View renamed to ${view.name}.`)} />}

@@ -183,8 +183,9 @@ export function FigureRows({ snapshotId }: { readonly snapshotId: string }) {
     toast({ message: 'Rows exported. The export is recorded in the audit log.', tone: 'success' })
   }
 
-  const title = `${parsed.report} ${REPORT_NAMES[parsed.report]} · ${figureLabel(parsed.key)} · ${parsed.period}`
   const label = figureLabel(parsed.key)
+  // The figure and its month; the report is in the breadcrumb and the summary.
+  const title = `${label} · ${parsed.period}`
   return (
     <>
       <PageHeader
@@ -223,6 +224,9 @@ export function FigureRows({ snapshotId }: { readonly snapshotId: string }) {
               empty={{ title: 'No rows in this set.' }}
               pagination={{ hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${integer(rows.length)} shown of ${integer(rowsMeta.row_count ?? rows.length)}` }}
               density="compact"
+              // An audit grid of 9-10 columns and 50 rows: cards would be nine lines each. It stays a grid, in a labelled scroll region.
+              stackOnPhone={false}
+              stickyFirstColumn
             />
           </div>
         </TabPanel>

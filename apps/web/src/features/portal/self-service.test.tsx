@@ -42,7 +42,6 @@ function paymentRoutes(put: () => Response) {
 
 async function enterIban(iban: string) {
   fireEvent.click(await screen.findByRole('button', { name: 'Change bank details' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
   fireEvent.change(screen.getByLabelText('Account holder'), { target: { value: 'Carla Example' } })
   fireEvent.change(screen.getByLabelText('IBAN'), { target: { value: iban } })
   fireEvent.click(screen.getByRole('button', { name: 'Save bank details' }))
@@ -88,10 +87,31 @@ describe('SC-22 payment details and tax profile', () => {
   it('shows the masked account, the cooling-off banner with the amount waiting, the tax card and earlier versions', async () => {
     renderPortal(<PaymentDetailsPage />, paymentRoutes(() => ok({})))
     expect(await screen.findByText('DE•• 3000')).toBeTruthy()
-    expect(screen.getByText(/Cooling off until/)).toBeTruthy()
+    // The waiting period shows in the banner (with its time) and as the account's status (day only); no jargon.
+    expect(screen.getAllByText(/Waiting period until/)).toHaveLength(2)
+    expect(screen.queryByText(/Cooling off/i)).toBeNull()
     expect(screen.getByText(/€5.00 waits/)).toBeTruthy()
     expect(await screen.findByText('•••• 6789')).toBeTruthy()
     expect(screen.getByText('Account DE•• 1111')).toBeTruthy()
+  })
+
+  it('changes bank details in one form: starts in the first field, an IBAN by default, a local number one link away', async () => {
+    renderPortal(<PaymentDetailsPage />, paymentRoutes(() => ok({})))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change bank details' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Account holder'))
+    expect(screen.getByLabelText('IBAN')).toBeTruthy()
+    expect(screen.getByLabelText('BIC (optional)')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use a local account number instead' }))
+    expect(screen.getByLabelText('Account number')).toBeTruthy()
+    expect(screen.getByLabelText('Bank code')).toBeTruthy()
+    expect(screen.queryByLabelText('IBAN')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Use an IBAN instead' }))
+    expect(screen.getByLabelText('IBAN')).toBeTruthy()
+    // An empty save names the problem and puts focus in the first field that needs it.
+    fireEvent.click(screen.getByRole('button', { name: 'Save bank details' }))
+    expect(screen.getByText('Enter the account holder.')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByLabelText('Account holder'))
   })
 
   it('refuses a wrong IBAN checksum inline without asking for the password', async () => {
@@ -230,11 +250,38 @@ describe('SC-38 notifications and profile', () => {
       'PUT /v1/me/notification-preferences': () => ok(prefs.map((p) => (p.topic === 'statement' ? { ...p, email: false } : p))),
     })
     renderPortal(<NotificationsPage />, fetchMock)
-    fireEvent.click(await screen.findByRole('radio', { name: 'Channels' }))
+    fireEvent.click(await screen.findByRole('radio', { name: 'Email' }))
     const statements = await screen.findByRole('switch', { name: 'Statements' })
     fireEvent.click(statements)
     await waitFor(() => expect(bodyOf(callsTo(fetchMock, 'PUT', '/v1/me/notification-preferences')[0]![1])).toEqual({ topic: 'statement', email: false }))
     expect((screen.getByRole('switch', { name: 'Security' }) as HTMLInputElement).disabled).toBe(true)
+    // The switch moved at once and a polite status says it was saved.
+    expect(await screen.findByText('Saved')).toBeTruthy()
+    expect(screen.getByText('Saved').closest('[role="status"]')).toBeTruthy()
+    // A switch row is one target: the label row wraps the control.
+    expect(statements.closest('label')).toBe(screen.getByText('When a new statement or year-end tax statement is ready.').closest('label'))
+  })
+
+  it('moves focus to the next notice after Mark read, and says how many are unread', async () => {
+    const next = { ...notice, id: 'n2', template: 'payout.sent', topic: 'payout', params: { amount_minor: '8763', currency: 'EUR', masked: 'DE•• 3000' } }
+    renderPortal(<NotificationsPage />, fetchByRoute({
+      'GET /v1/me/notifications': () => page([notice, next]),
+      'POST /v1/me/notifications/n1/read': () => ok({ ...notice, read_at: notice.created_at }),
+    }), portalMe(), 2)
+    // The unread count is the line under the tabs (and the bell), not part of a tab's name: a long German label would wrap.
+    expect(screen.getByRole('radio', { name: 'Inbox' })).toBeTruthy()
+    expect(await screen.findByText('2 unread')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark read: Statement ready' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Payout sent' })))
+    // Unread is a dot plus the word; no one-sided accent stripe.
+    expect(document.body.innerHTML).not.toContain('border-l-4')
+  })
+
+  it('shows the member’s positions, market and currency in the Account tab', async () => {
+    renderPortal(<NotificationsPage />, fetchByRoute({ 'GET /v1/me/notifications': () => page([]) }))
+    fireEvent.click(await screen.findByRole('radio', { name: 'Account' }))
+    expect(screen.getByText('DE-A-1 · DE · EUR')).toBeTruthy()
+    expect(screen.getByText('Member reference DE-A')).toBeTruthy()
   })
 
   it('offers two-step sign-in and signs out to the portal sign-in of the company', async () => {
@@ -242,7 +289,7 @@ describe('SC-38 notifications and profile', () => {
       'GET /v1/me/notifications': () => page([]),
       'DELETE /v1/auth/sessions/current': () => new Response(null, { status: 204 }),
     }))
-    fireEvent.click(await screen.findByRole('radio', { name: 'Profile' }))
+    fireEvent.click(await screen.findByRole('radio', { name: 'Account' }))
     expect(screen.getByRole('link', { name: /Turn on two-step sign-in/ }).getAttribute('href')).toBe('/signin/enrol?next=/portal/more')
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await waitFor(() => expect(leave).toHaveBeenCalledWith('/portal/signin?tenant=acme&reason=signed_out'))
@@ -261,6 +308,10 @@ describe('More (server-rendered)', () => {
     expect(screen.getByRole('link', { name: /My data/ })).toBeTruthy()
     expect(screen.getByRole('link', { name: /Language/ }).getAttribute('href')).toBe('/portal/more/language')
     expect(screen.queryByRole('link', { name: /Tax statements/ })).toBeNull()
+    // Three groups with the current value where it is known; sign out is a plain text action, not a red button.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Money', 'Your account', 'Your records'])
+    expect(screen.getByRole('link', { name: /Language/ }).textContent).toContain('English')
+    expect(screen.getByRole('button', { name: 'Sign out' }).className).not.toContain('bg-error')
     await renderServer(() => MorePage(), serverRoutes({ 'GET /v1/me/tax-forms': () => ok([FORM]) }, portalMe({ locale: 'de' })), portalMe({ locale: 'de' }))
     expect(screen.getByRole('button', { name: 'Abmelden' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /Steuerübersichten/ }).getAttribute('href')).toBe('/portal/more/tax-statements')
@@ -278,7 +329,8 @@ describe('tax statements (server-rendered)', () => {
   it('lists each year-end statement with its totals and a CSV download link that needs no script', async () => {
     const container = await renderServer(() => TaxStatementsPage(), serverRoutes({ 'GET /v1/me/tax-forms': () => ok([FORM]) }, portalMe({ locale: 'de' })))
     expect(screen.getByText('Steuerjahr 2026')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Annual withholding statement' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Steuerjahr 2026' })).toBeTruthy()
+    expect(screen.getByText('Annual withholding statement')).toBeTruthy()
     expect(screen.getByText('FX-1 · Version 2')).toBeTruthy()
     expect(screen.getByText('23,00 €')).toBeTruthy()
     expect(screen.getByText('4,80 €')).toBeTruthy()
@@ -294,37 +346,39 @@ describe('tax statements (server-rendered)', () => {
 })
 
 describe('language (SC-38 view 3)', () => {
-  it('lists the offered locales by endonym with the current one selected, saves the choice and renders again', async () => {
+  it('lists the offered locales by endonym and saves a choice at once, saying which language the portal now uses', async () => {
     const fetchMock = fetchByRoute({ 'PUT /v1/me/locale': () => ok({ locale: 'de' }) })
     renderPortal(<LanguagePage />, fetchMock)
     const english = screen.getByRole('radio', { name: /English/ }) as HTMLInputElement
     const german = screen.getByRole('radio', { name: /Deutsch/ }) as HTMLInputElement
     expect([english.checked, german.checked]).toEqual([true, false])
     expect(screen.getByText('German')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull()
     fireEvent.click(german)
-    fireEvent.click(screen.getByRole('button', { name: 'Save language' }))
-    expect(await screen.findByText('Saved. The portal now uses this language.')).toBeTruthy()
+    expect(await screen.findByText('Saved. The portal now uses Deutsch.')).toBeTruthy()
     expect(bodyOf(callsTo(fetchMock, 'PUT', '/v1/me/locale')[0]![1])).toEqual({ locale: 'de' })
+    expect(german.checked).toBe(true)
     // Formats follow the language: no currency or date-format choice.
     expect(screen.getAllByRole('radio')).toHaveLength(2)
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 
-  it('saves the shown language too: it may come from the browser with nothing saved, and e-mails follow only a saved one', async () => {
+  it('saves the shown language when it is chosen again: it may come from the browser with nothing saved, and e-mails follow only a saved one', async () => {
     const fetchMock = fetchByRoute({ 'PUT /v1/me/locale': () => ok({ locale: 'de' }) })
     renderPortal(<LanguagePage />, fetchMock, portalMe({ locale: 'de' }))
     expect((screen.getByRole('radio', { name: /Deutsch/ }) as HTMLInputElement).checked).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Sprache speichern' }))
+    fireEvent.click(screen.getByRole('radio', { name: /Deutsch/ }))
     await waitFor(() => expect(callsTo(fetchMock, 'PUT', '/v1/me/locale')).toHaveLength(1))
     expect(bodyOf(callsTo(fetchMock, 'PUT', '/v1/me/locale')[0]![1])).toEqual({ locale: 'de' })
+    expect(await screen.findByText('Gespeichert. Das Portal verwendet jetzt Deutsch.')).toBeTruthy()
   })
 
-  it('says a language the market does not offer by code, not the API message', async () => {
+  it('says a language the market does not offer by code, not the API message, and keeps the previous choice', async () => {
     renderPortal(<LanguagePage />, fetchByRoute({ 'PUT /v1/me/locale': () => apiError(422, 'LOCALE_NOT_OFFERED', 'API words') }))
     fireEvent.click(screen.getByRole('radio', { name: /Deutsch/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save language' }))
     expect(await screen.findByText('This language is not offered in your market.')).toBeTruthy()
     expect(screen.queryByText('API words')).toBeNull()
+    expect((screen.getByRole('radio', { name: /English/ }) as HTMLInputElement).checked).toBe(true)
   })
 })
 

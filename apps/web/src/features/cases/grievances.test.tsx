@@ -126,7 +126,9 @@ describe('Grievances on SC-06', () => {
     const local = new Date(Date.now() - 86_400_000 - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
     await userEvent.type(within(dialog).getByLabelText('Received at'), local)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Record grievance' }))
-    expect(await within(dialog).findByText('A draft market keeps no grievance register: its pack can still change.')).toBeTruthy()
+    // The API's sentence stays (it says why); the way out is added to it.
+    expect((await within(dialog).findByText(/^A draft market keeps no grievance register: its pack can still change\./)).textContent)
+      .toMatch(/Choose another market or received date, or ask a compliance officer to check the pack\.$/)
   })
 
   it('shows the deadlines from the register and the resolve decisions, never a money effect', async () => {

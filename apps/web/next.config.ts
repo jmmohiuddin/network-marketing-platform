@@ -6,6 +6,10 @@ const apiUrl = (process.env.API_URL ?? 'http://127.0.0.1:4000').replace(/\/+$/, 
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // `next dev` refuses the page's own scripts when the page is opened on 127.0.0.1 (the API cookie host) unless allowed.
+  allowedDevOrigins: ['127.0.0.1'],
+  // next dev otherwise writes an AGENTS.md into apps/web.
+  agentRules: false,
   reactStrictMode: true,
   async rewrites() {
     return [{ source: '/v1/:path*', destination: `${apiUrl}/v1/:path*` }]

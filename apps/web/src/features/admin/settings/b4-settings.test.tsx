@@ -79,9 +79,10 @@ describe('SC-29 payouts, adjustments and write-offs', () => {
     })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Change write-off policy' }))
-    const dialog = screen.getByRole('dialog', { name: 'Save new version with effective date' })
+    const dialog = screen.getByRole('dialog', { name: 'Change write-off policy' })
     expect(within(dialog).getByText('Needs Finance approval')).toBeTruthy()
-    expect((within(dialog).getByLabelText('Setting') as HTMLSelectElement).textContent).not.toContain('Clawback default')
+    // Opened from its own row, the dialog is about this setting only: no list of other settings to wander into.
+    expect(within(dialog).queryByLabelText('Setting')).toBeNull()
     await user.type(within(dialog).getByLabelText(/Eligible below/), '1000')
     await user.type(within(dialog).getByLabelText(/^Second approver above/), '500')
     await user.type(within(dialog).getByLabelText('Effective from'), '2099-12-01T00:00')

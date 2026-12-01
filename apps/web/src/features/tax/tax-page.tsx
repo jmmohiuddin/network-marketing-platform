@@ -3,11 +3,12 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect } from 'react'
 import { Select } from '../../components/form-field'
-import { KpiCard } from '../../components/kpi-card'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { PageHeader } from '../../components/page-header'
 import { EmptyState, LoadingState, NotAvailable } from '../../components/states'
 import { TabPanel, Tabs } from '../../components/tabs'
 import { MARKETS_PATH, marketName, type Market } from '../../lib/markets'
+import { readRemembered, remember } from '../../lib/remembered-choice'
 import { useSession } from '../../lib/session'
 import { useResource, type Resource } from '../../lib/use-resource'
 import { LoadFailure } from '../admin/page-states'
@@ -21,6 +22,8 @@ import type { TaxRules, YearEnd } from './types'
 import { YearEndTab } from './year-end-tab'
 
 const ID_PREFIX = 'tax'
+/** The market looked at last, kept in this browser so the page opens on it (the URL still wins). */
+const MARKET_CHOICE = 'tax.market'
 /** Tax years offered in the year select: the current one and the ones before it. */
 const YEAR_CHOICES = 6
 /** The API's tax_year range (TAX_YEAR in apps/api tax/access.ts). */
@@ -33,19 +36,19 @@ export interface TaxTabProps {
   readonly taxYear: number
 }
 
-/** SC-12 4 KPI cards from GET /v1/tax/year-end totals (over every payee of the tax year). */
+/** SC-12 four figures from GET /v1/tax/year-end totals (over every payee of the tax year), as one strip. */
 function YearEndKpis({ yearEnd, market }: { readonly yearEnd: Resource<YearEnd>; readonly market: Market }) {
   if (yearEnd.error !== null) return <LoadFailure error={yearEnd.error} onRetry={yearEnd.reload} section />
   const totals = yearEnd.data?.totals
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-space-md" data-testid="kpis" aria-busy={totals === undefined || undefined}>
-      <KpiCard label="Payees due a statement" icon="badge" value={totals === undefined ? null : String(totals.included - totals.held)}
+    <KpiStrip>
+      <KpiStat label="Payees due a statement" value={totals === undefined ? null : String(totals.included - totals.held)}
         detail={totals === undefined ? undefined : `${totals.included} included in the tax year`} />
-      <KpiCard label="Held: missing tax id" icon="report_problem" value={totals === undefined ? null : String(totals.held)} detail="Included, but no tax id on file: no statement" />
-      <KpiCard label="Withheld in tax year" icon="account_balance" value={totals === undefined ? null : marketMoney(totals.withheld_minor, market)} detail="Sum of the withholding lines of committed runs" />
-      <KpiCard label="Ledger check" icon={totals?.equal === false ? 'error' : 'task_alt'} value={totals === undefined ? null : totals.equal ? 'Equal' : 'Mismatch'}
+      <KpiStat label="Held: missing tax id" value={totals === undefined ? null : String(totals.held)} detail="Included, but no tax id on file: no statement" />
+      <KpiStat label="Withheld in tax year" value={totals === undefined ? null : marketMoney(totals.withheld_minor, market)} detail="Sum of the withholding lines of committed runs" />
+      <KpiStat label="Ledger check" value={totals === undefined ? null : totals.equal ? 'Equal' : 'Mismatch'}
         detail={totals === undefined ? undefined : `Withholding payable in the ledger: ${marketMoney(totals.ledger_withheld_minor, market)}`} />
-    </div>
+    </KpiStrip>
   )
 }
 
@@ -69,11 +72,14 @@ export function TaxPage() {
   const readable = markets.data?.filter((candidate) => inScope(scope, candidate.id))
   const market = readable?.find((candidate) => candidate.id === params.get('market'))
   const first = readable?.[0]?.id
-  // No (or an unknown) market in the URL: show the first, so the URL always names the market shown.
+  // No (or an unknown) market in the URL: the one used last, else the first live one (a draft market has no tax data), else the first.
+  const readableKey = readable?.map((candidate) => candidate.id).join(',')
   useEffect(() => {
-    if (market !== undefined || first === undefined) return
-    router.replace(`${pathname}?market=${first}`)
-  }, [market, first, pathname, router])
+    if (market !== undefined || first === undefined || readable === undefined) return
+    const chosen = readRemembered(MARKET_CHOICE, readable.map((candidate) => candidate.id)) ?? readable.find((candidate) => candidate.state === 'live')?.id ?? first
+    router.replace(`${pathname}?market=${chosen}`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- readable is compared by its ids
+  }, [market, first, readableKey, pathname, router])
   const rules = useResource<TaxRules>(market === undefined ? null : '/v1/tax/rules', { market_id: market?.id })
   // The last tax year that has ended is the one to prepare statements for.
   const current = market === undefined || rules.data === null ? null : taxYearOf(todayIn(market.time_zone), rules.data.tax_year)
@@ -120,21 +126,22 @@ export function TaxPage() {
       <PageHeader
         title="Tax and year-end statements"
         summary="Withholding follows the rules of each market's pack. Year-end statements are built from committed runs and exported for your own filing tool; nothing is sent to a tax authority."
-        actions={(
-          <div className="flex flex-wrap gap-space-sm">
-            <div className="w-56">
-              <Select label="Market" value={market.id} options={readable.map((candidate) => ({ value: candidate.id, label: marketName(candidate) }))}
-                onChange={(event) => router.replace(`${pathname}?market=${event.target.value}${tab === 'year-end' ? '' : `&tab=${tab}`}`)} />
-            </div>
-            <div className="w-40">
-              <Select label="Tax year" value={String(taxYear)} options={yearOptions} onChange={(event) => update({ year: event.target.value, payee: null, period: null, run: null })} />
-            </div>
-          </div>
-        )}
       />
+      <div className="flex flex-wrap gap-space-sm">
+        <div className="w-full sm:w-56">
+          <Select label="Market" value={market.id} options={readable.map((candidate) => ({ value: candidate.id, label: marketName(candidate) }))}
+            onChange={(event) => {
+              remember(MARKET_CHOICE, event.target.value)
+              router.replace(`${pathname}?market=${event.target.value}${tab === 'year-end' ? '' : `&tab=${tab}`}`)
+            }} />
+        </div>
+        <div className="w-full sm:w-40">
+          <Select label="Tax year" value={String(taxYear)} options={yearOptions} onChange={(event) => update({ year: event.target.value, payee: null, period: null, run: null })} />
+        </div>
+      </div>
       <YearEndKpis yearEnd={yearEnd} market={market} />
       <div className="bg-surface-container-lowest rounded-xl shadow-sm min-w-0">
-        <Tabs label="Tax views" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={(id) => update({ tab: id === 'year-end' ? null : id })} />
+        <Tabs label="Tax views" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={(id) => update({ tab: id === 'year-end' ? null : id })} phoneSelect />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
           <div className="p-space-md flex flex-col gap-space-md">
             {tab === 'year-end' && <YearEndTab key={key} {...props} onChanged={yearEnd.reload} payeeId={params.get('payee')} onInspect={(id) => update({ payee: id })} onShowMissing={() => update({ tab: 'missing', payee: null })} />}

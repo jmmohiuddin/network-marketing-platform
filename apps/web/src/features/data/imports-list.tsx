@@ -9,55 +9,54 @@ import { NotAvailable } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { useCursorPages } from '../../lib/cursor-pages'
+import { countLabel, formatDateIn } from '../../lib/format'
 import { errorMessage, isNotAvailable } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { mappingPath } from './batch-mapping'
-import { dateTime, humanize, integer, periodRange } from './format'
+import { humanize, periodRange } from './format'
 import { BATCH_STATES, type Batch, type BatchState, type PageMeta } from './types'
 import { useResource } from '../../lib/use-resource'
 import { TableSection } from './ui'
 
 const PAGE_SIZE = 50
 
-const MAPPABLE: readonly BatchState[] = ['validated', 'mapped']
 const MONO = 'font-data-mono-sm text-data-mono-sm'
+const KIND_NAMES = { overlay: 'Overlay', migration: 'Migration' } as const
 
-// sc_24 l.250 batch table: batch and period, stage, counts and control total, validation, timestamp, actions.
+/** The one next step of a batch in words (what the person does next, not the state again). */
+function nextStep(batch: Batch): { readonly text: string; readonly href?: string } {
+  const errors = batch.report?.error_count ?? 0
+  switch (batch.state) {
+    case 'uploaded': return { text: 'Being checked' }
+    case 'rejected': return { text: `See ${countLabel(errors, 'error')}` }
+    case 'validated': return { text: 'Map codes', href: mappingPath(batch) }
+    case 'mapped': return { text: 'Review and load' }
+    case 'loaded': return { text: 'View' }
+    case 'superseded': return { text: 'Replaced by a later batch' }
+  }
+}
+
+// sc_24 l.250 batch table, reduced to what tells batches apart: which one, where it stands, what to do next, how big.
+// The whole row opens the batch (its id, control totals and validation report are on that page).
 const COLUMNS: readonly DataTableColumn<Batch>[] = [
   {
     key: 'batch', header: 'Batch',
     cell: (batch) => (
-      <div className="flex flex-col">
-        <Link href={`/imports/${batch.id}`} className={`${MONO} font-semibold text-primary hover:underline`}>{batch.market} · {periodRange(batch.period_from, batch.period_to)}</Link>
-        <span className="font-data-mono-sm text-[11px] text-secondary font-normal">{batch.id}</span>
-      </div>
+      <span className="flex flex-col">
+        <span className={MONO}>{batch.market} · {periodRange(batch.period_from, batch.period_to)}</span>
+        <span className="font-caption text-caption font-normal text-secondary">{KIND_NAMES[batch.kind]} · uploaded {formatDateIn(batch.created_at, undefined)}</span>
+      </span>
     ),
   },
   { key: 'state', header: 'State', cell: (batch) => <StatusBadge state={batch.state} /> },
   {
-    key: 'rows', header: 'Rows (participants / orders / lines)', align: 'end',
-    cell: ({ row_counts: counts }) => <span className={`${MONO} font-medium`}>{counts === null ? '—' : `${integer(counts.participants)} / ${integer(counts.orders)} / ${integer(counts.payout_lines)}`}</span>,
+    key: 'next', header: 'Next step', cell: (batch) => {
+      const step = nextStep(batch)
+      // A second link inside the row link sits above its stretched target.
+      return step.href === undefined ? step.text : <Link href={step.href} className="relative z-10 text-primary font-semibold hover:underline max-sm:min-h-11">{step.text}</Link>
+    },
   },
-  { key: 'total', header: 'Order amount (minor units)', align: 'end', cell: (batch) => <span className={MONO}>{batch.control_totals === null ? '—' : integer(batch.control_totals.order_amount_minor)}</span> },
-  {
-    key: 'validation', header: 'Validation',
-    cell: (batch) => (
-      <div className="flex flex-col">
-        <span className="font-caption text-caption font-semibold text-on-surface">{`${integer(batch.report?.error_count ?? 0)} errors`}</span>
-        <span className="font-data-mono-sm text-[11px] text-secondary">{batch.mapping_version === null ? 'No mapping' : `Mapping version ${batch.mapping_version}`}</span>
-      </div>
-    ),
-  },
-  { key: 'uploaded', header: 'Uploaded', cell: (batch) => <span className={`${MONO} text-secondary`}>{dateTime(batch.created_at)}</span> },
-  {
-    key: 'actions', header: 'Actions', align: 'end',
-    cell: (batch) => (
-      <div className="flex items-center justify-end gap-space-xs">
-        {MAPPABLE.includes(batch.state) && <LinkButton href={mappingPath(batch)} size="sm" icon="route">Open mapping</LinkButton>}
-        <LinkButton href={`/imports/${batch.id}`} size="sm" icon="visibility" aria-label={`View details: ${batch.market} · ${periodRange(batch.period_from, batch.period_to)}`}>View details</LinkButton>
-      </div>
-    ),
-  },
+  { key: 'volume', header: 'Volume', align: 'end', cell: ({ row_counts: counts }) => (counts === null ? null : countLabel(counts.orders, 'order')) },
 ]
 
 const isBatchState = (value: string | null): value is BatchState => (BATCH_STATES as readonly (string | null)[]).includes(value)
@@ -85,16 +84,16 @@ export function ImportsList() {
     <>
       <PageHeader
         title="Data imports"
-        summary="Upload the three export files of one market and period, read the validation report, attach an approved mapping and load the batch."
+        summary="Upload the exports of one market and period, then map, approve and load them."
         actions={<>
-          <LinkButton href="/imports/mappings" icon="route">Mappings</LinkButton>
+          <LinkButton href="/imports/mappings" icon="route">Import mappings</LinkButton>
           {!readOnly && <LinkButton href="/imports/new" variant="primary" icon="cloud_upload" data-testid="primary-action">Upload export</LinkButton>}
         </>}
       />
       <TableSection
         first
         title="Import batches"
-        summary="Every upload with its state, row counts, control total and validation result; newest first."
+        summary="Every upload with where it stands and what to do next; newest first."
         controls={(
           <Select
             label="State"
@@ -110,12 +109,13 @@ export function ImportsList() {
           columns={COLUMNS}
           rows={rows}
           rowKey={(batch) => batch.id}
+          rowHref={(batch) => `/imports/${batch.id}`}
           loading={loading}
           error={error === null ? null : { message: errorMessage(error), onRetry: reload }}
           empty={state === undefined
-            ? { title: 'No imports yet. Upload the participants, orders and payout lines exports of one market to begin.' }
-            : { title: 'No batches are in this state.', action: <Button onClick={() => choose('')}>Show all states</Button> }}
-          pagination={{ hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${rows.length} shown` }}
+            ? { title: 'No imports yet.', icon: 'cloud_upload', description: 'Upload the participants, orders and payout lines exports of one market to begin.', action: readOnly ? undefined : <LinkButton href="/imports/new" variant="primary" icon="cloud_upload">Upload export</LinkButton> }
+            : { title: 'No batches are in this state.', icon: 'filter_alt_off', action: <Button onClick={() => choose('')}>Show all states</Button> }}
+          pagination={nextCursor === null && !pages.hasPrevious ? undefined : { hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${rows.length} shown` }}
         />
       </TableSection>
     </>

@@ -74,9 +74,17 @@ describe('ChecklistPage', () => {
     const user = userEvent.setup()
     router.params = new URLSearchParams()
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist()))
-    expect(await screen.findByText('Missing: Licence or registration evidence, Payout provider eligibility.')).toBeTruthy()
-    expect(screen.getByTestId('card').textContent).toContain('1 of 4')
+    // One progress line and one list of what is missing (no four count cards, no red banner repeating the names).
+    expect((await screen.findByRole('heading', { name: 'Still missing (2)' })).closest('section')!.textContent).toContain('Licence or registration evidence')
+    const progress = screen.getByTestId('card')
+    expect(progress.textContent).toContain('1 of 4 items complete · 2 missing · 1 need risk acceptance')
+    expect(screen.queryByText('Market state')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
     const table = screen.getByRole('table', { name: 'Launch checklist items' })
+    // What needs doing comes first: missing, then risk acceptance, then complete.
+    expect(within(table).getAllByRole('button', { name: /Licence|Payout|Market-pack|Tax/ }).map((button) => button.textContent)).toEqual([
+      'Licence or registration evidence', 'Payout provider eligibility', 'Market-pack rules basis', 'Tax configuration reference',
+    ])
     expect(within(table).getByText('tax.pdf')).toBeTruthy()
     expect(within(table).getByText('ab'.repeat(32))).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Payment and payout (1)' }))
@@ -121,7 +129,7 @@ describe('ChecklistPage', () => {
     router.replace.mockClear()
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist()))
     const table = await screen.findByRole('table', { name: 'Launch checklist items' })
-    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Item', 'Basis or detail', 'Evidence and record', 'Status'])
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Item', 'Status', 'Basis or detail', 'Evidence and record'])
     const title = within(table).getByRole('button', { name: 'Tax configuration reference' })
     expect(title.id).toBe('gate-tax_configuration')
     await user.click(title)
@@ -182,13 +190,13 @@ describe('ChecklistPage', () => {
     const live = checklist({ market: { ...checklist().market, state: 'live' } })
     router.params = new URLSearchParams('item=licence_evidence')
     const first = renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(live))
-    const evidence = await screen.findByRole('complementary', { name: 'Licence or registration evidence' })
+    const evidence = await screen.findByRole('dialog', { name: 'Licence or registration evidence' })
     expect(within(evidence).getByText('The market is live: its checklist is closed.')).toBeTruthy()
     expect(within(evidence).queryByRole('button', { name: 'Attach evidence file' })).toBeNull()
     first.unmount()
     router.params = new URLSearchParams('item=payout_provider')
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(live))
-    const inspector = await screen.findByRole('complementary', { name: 'Payout provider eligibility' })
+    const inspector = await screen.findByRole('dialog', { name: 'Payout provider eligibility' })
     expect(within(inspector).queryByText('The market is live: its checklist is closed.')).toBeNull()
     await user.click(await within(inspector).findByRole('button', { name: 'Record provider approval' }))
     expect(screen.getByRole('dialog', { name: 'Record payout provider approval' })).toBeTruthy()
@@ -236,7 +244,7 @@ describe('ChecklistPage', () => {
       'GET /v1/provider-configs': () => (fail ? apiError(500, 'INTERNAL', 'Boom.') : json(200, { data: [], meta: {} })),
     })
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, fetchMock)
-    const inspector = await screen.findByRole('complementary', { name: 'Payout provider eligibility' })
+    const inspector = await screen.findByRole('dialog', { name: 'Payout provider eligibility' })
     await within(inspector).findByRole('button', { name: 'Try again' })
     expect(within(inspector).queryByText('No provider approval is recorded for this market.')).toBeNull()
     expect(within(inspector).queryByRole('button', { name: 'Record provider approval' })).toBeNull()
@@ -251,7 +259,7 @@ describe('ChecklistPage', () => {
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist(), {
       'GET /v1/documents/limits': () => apiError(500, 'INTERNAL', 'Boom.'),
     }))
-    const inspector = await screen.findByRole('complementary', { name: 'Licence or registration evidence' })
+    const inspector = await screen.findByRole('dialog', { name: 'Licence or registration evidence' })
     expect(await within(inspector).findByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(within(inspector).queryByRole('button', { name: 'Attach evidence file' })).toBeNull()
   })
@@ -414,10 +422,10 @@ describe('ChecklistPage: B2 agreement item and rule lines', () => {
   it('shows the current agreement version on the automatic item (D-B2-15)', async () => {
     router.params = new URLSearchParams('item=agreement_versions')
     renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist({ items: [...ITEMS, AGREEMENT] })))
-    const inspector = await screen.findByRole('complementary', { name: 'Participant agreement versions' })
+    const inspector = await screen.findByRole('dialog', { name: 'Participant agreement versions' })
     expect(within(inspector).getByText(/Current version NL v1, published/)).toBeTruthy()
-    expect(within(inspector).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings#agreements-title')
-    expect(within(inspector).queryByRole('button')).toBeNull()
+    expect(within(inspector).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings?tab=agreements#agreements-title')
+    expect(within(inspector).queryAllByRole('button').filter((button) => button.getAttribute('aria-label') !== 'Close panel')).toEqual([])
     expect(within(screen.getByRole('table', { name: 'Launch checklist items' })).getByText('Version NL v1')).toBeTruthy()
   })
 
@@ -482,5 +490,56 @@ describe('basisText', () => {
     expect(basisText(item({ item: 'portal_languages', title: 'L', kind: 'automatic', category: 'data', detail: { untranslated: ['nl'] } }))).toBe('No distributor translation for: nl')
     expect(basisText(item({ item: 'portal_languages', title: 'L', kind: 'automatic', category: 'data', status: 'complete', detail: { untranslated: [] } })))
       .toBe('Every market language has a distributor translation')
+  })
+})
+
+describe('ChecklistPage: one list of what is missing, and the inspector as a drawer', () => {
+  it('replaces the plain list of missing items with the refusal and its reasons, never both', async () => {
+    const user = userEvent.setup()
+    router.params = new URLSearchParams()
+    renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist(), {
+      [`POST /v1/markets/${MARKET}/go-live-requests`]: () => apiError(422, 'CHECKLIST_INCOMPLETE', 'The launch checklist is incomplete.', {
+        missing: [{ item: 'payout_provider', title: 'Payout provider eligibility', reason: 'No recorded provider approval for this market.' }],
+      }),
+    }))
+    expect(await screen.findByRole('heading', { name: 'Still missing (2)' })).toBeTruthy()
+    await user.click(screen.getByTestId('primary-action'))
+    expect(await screen.findByText('Go-live cannot be requested yet')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /^Still missing/ })).toBeNull()
+  })
+
+  it('takes a link in the missing list to the item’s row, showing every row first under a category filter', async () => {
+    const user = userEvent.setup()
+    router.params = new URLSearchParams('filter=tax')
+    router.replace.mockClear()
+    renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist()))
+    const panel = (await screen.findByRole('heading', { name: 'Still missing (2)' })).closest('section')!
+    await user.click(within(panel).getByRole('button', { name: 'Payout provider eligibility' }))
+    expect(router.replace).toHaveBeenLastCalledWith('/settings/markets/m1?filter=all')
+  })
+
+  it('says a live market has nothing missing: its items are closed and provider approvals stay open', async () => {
+    router.params = new URLSearchParams()
+    renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist({ market: { id: MARKET, code: 'FR', name: 'France', state: 'live', market_pack: 'e2e-fixture' } })))
+    expect((await screen.findByTestId('card')).textContent).toContain('This market is live. Its items are closed; provider approvals can still be recorded.')
+    expect(screen.queryByRole('heading', { name: /^Still missing/ })).toBeNull()
+    expect(screen.queryByText(/is not live/)).toBeNull()
+  })
+
+  it('opens the inspector as a drawer when an item is chosen below xl, and closing it clears the choice', async () => {
+    const user = userEvent.setup()
+    router.params = new URLSearchParams('item=licence_evidence')
+    renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist()))
+    const drawer = await screen.findByRole('dialog', { name: 'Licence or registration evidence' })
+    expect(within(drawer).getByText('Evidence · mandatory')).toBeTruthy()
+    await user.click(within(drawer).getByRole('button', { name: 'Close panel' }))
+    expect(router.replace).toHaveBeenLastCalledWith('/settings/markets/m1')
+  })
+
+  it('shows no drawer until an item is chosen below xl', async () => {
+    router.params = new URLSearchParams()
+    renderAs(ADMIN, <ChecklistPage marketId={MARKET} />, routes(checklist()))
+    await screen.findByRole('table', { name: 'Launch checklist items' })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

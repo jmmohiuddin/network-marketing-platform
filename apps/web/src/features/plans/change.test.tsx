@@ -124,6 +124,29 @@ describe('SC-44 plan change workflow', () => {
     expect(headerOf(init, 'Idempotency-Key')).toBeTruthy()
   })
 
+  it('lists each gate once under its stage, so a stage and its checks never disagree', async () => {
+    const gov = governance({
+      items: governance().items.map((item) => (item.key === 'goldens' ? { ...item, ok: false, reason: '1 golden dataset fails: Cap proportional.' } : item)),
+    })
+    renderAs(OFFICER, <ChangePage planId={PLAN_ID} version={1} />, routes(IN_REVIEW, gov))
+    const checks = await screen.findByRole('list', { name: 'Checks before scheduling' })
+    // The Simulation stage is blocked, and the row that blocks it says so right under it: one label, one state, one reason.
+    const stage = within(checks).getByRole('heading', { name: /Simulation/ })
+    expect(stage.textContent).toContain('Blocked')
+    expect(within(checks).getAllByText('1 golden dataset fails: Cap proportional.')).toHaveLength(1)
+    const rows = within(stage.closest('li') as HTMLElement).getAllByRole('listitem').map((row) => row.textContent)
+    expect(rows[0]).toContain('Simulation of this exact version')
+    expect(rows[0]).toContain('OK')
+    expect(rows[1]).toContain('Golden datasets pass')
+    expect(rows[1]).toContain('Missing')
+    // Each of the seven gates appears once in the checks, and the stepper is one line of stage names.
+    expect(within(checks).getAllByText(/^(Simulation of this exact version|Golden datasets pass|Guardrail decisions resolved|Transitions declared|Filing status per market|Notice period|Approvals)$/)).toHaveLength(7)
+    expect(within(screen.getByRole('list', { name: 'Plan change stages' })).getAllByRole('listitem')).toHaveLength(6)
+    expect(screen.getByText(/Step 3 of 6 · Compliance review/)).toBeTruthy()
+    // The bar sums the same list, not the version's own gates.
+    expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('3 checks open')).toBeTruthy()
+  })
+
   it('hides Approve from the version author and links the transition report of the first run', async () => {
     const view = version({ ...IN_REVIEW, created_by: OFFICER.user.id })
     renderAs(OFFICER, <ChangePage planId={PLAN_ID} version={1} />, routes(view, governance({ first_run_id: RUN_ID }), {

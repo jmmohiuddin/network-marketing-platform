@@ -5,15 +5,17 @@ import { useState } from 'react'
 import { useApi } from '../../components/api-provider'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { Select } from '../../components/form-field'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { StatusBadge } from '../../components/status-badge'
 import { formatDateTime } from '../../lib/format'
 import type { Market } from '../../lib/markets'
 import { errorMessage } from '../../lib/messages'
+import { useResource } from '../../lib/use-resource'
 import { FormDialog } from '../admin/form-dialog'
 import { tableError, usePagedList } from '../admin/resource'
 import { periodText } from '../periods/format'
 import { calendarZone, currencyOf, delta, money, simulationPage, type Currency } from './format'
-import type { PeriodsView, PlanSummary, SimulationRow, VersionView } from './types'
+import type { PeriodsView, PlanSummary, SimulationDetail, SimulationRow, VersionView } from './types'
 import { explainedError, NOTE, useCalendarPeriods } from './ui'
 
 export const SIMULATIONS_PATH = '/v1/simulations'
@@ -87,7 +89,28 @@ function amounts(row: SimulationRow, currency: Currency | null): { simulated: st
 /** The period of a simulation of the version (GET …/versions/:v lists them with their period). */
 export const simulationPeriod = (version: Pick<VersionView, 'simulations'>, simulationId: string) => version.simulations.find((s) => s.id === simulationId)?.period
 
-/** The SC-04 Simulations tab: every simulation of the version with its totals; a row opens SC-42. */
+/**
+ * The newest completed simulation's total ("Simulated", BR-HON-01) against the committed run, above the list: it belongs
+ * to the simulations, not to the version's header.
+ */
+function SimulatedTotal({ plan, version, markets }: { readonly plan: PlanSummary; readonly version: VersionView; readonly markets: readonly Market[] | null }) {
+  // version.simulations is newest first.
+  const latest = version.simulations.find((s) => s.state === 'completed')
+  const detail = useResource<SimulationDetail>(latest === undefined ? null : `${SIMULATIONS_PATH}/${latest.id}`)
+  if (latest === undefined) return null
+  const currency = currencyOf(latest.period.calendar_id, plan.calendars, markets)
+  const totals = detail.data?.totals ?? null
+  return (
+    <KpiStrip>
+      <KpiStat label="Simulated payout total" value={totals === null ? null : money(totals.simulated_minor, currency)}
+        detail={totals !== null ? 'Latest completed simulation' : detail.error !== null ? 'The total could not be loaded' : 'Loading the total'} />
+      <KpiStat label="Committed run" value={totals?.baseline_minor == null ? null : money(totals.baseline_minor, currency)} detail={totals !== null && totals.baseline_minor === null ? 'No committed run to compare with' : 'The same period, as paid'} />
+      <KpiStat label="Change" value={totals?.delta_minor == null ? null : delta(totals.delta_minor, currency)} detail="Against the committed run" />
+    </KpiStrip>
+  )
+}
+
+/** The SC-04 Simulations tab: the latest total, then every simulation of the version with its totals; a row opens SC-42. */
 export function SimulationsTab({ plan, version, markets }: { readonly plan: PlanSummary; readonly version: VersionView; readonly markets: readonly Market[] | null }) {
   const list = usePagedList<SimulationRow>(SIMULATIONS_PATH, { plan_version_id: version.id })
   const currency = (row: SimulationRow) => currencyOf(simulationPeriod(version, row.id)?.calendar_id, plan.calendars, markets)
@@ -105,7 +128,10 @@ export function SimulationsTab({ plan, version, markets }: { readonly plan: Plan
     { key: 'requested', header: 'Requested', cell: (row) => formatDateTime(row.requested_at) },
   ]
   return (
-    <DataTable caption="Simulations of this version" columns={columns} rows={[...list.rows].sort((a, b) => b.requested_at.localeCompare(a.requested_at))} rowKey={(row) => row.id} loading={list.loading} error={tableError(list)}
-      empty={{ title: 'No simulation of this version yet. Run one on an ended period before scheduling it.' }} pagination={list.pagination} />
+    <div className="flex flex-col gap-space-md">
+      <SimulatedTotal plan={plan} version={version} markets={markets} />
+      <DataTable caption="Simulations of this version" columns={columns} rows={[...list.rows].sort((a, b) => b.requested_at.localeCompare(a.requested_at))} rowKey={(row) => row.id} loading={list.loading} error={tableError(list)}
+        empty={{ title: 'No simulation of this version yet', description: 'Run one on an ended period before scheduling it: the version is calculated on that period and compared with its committed run. Nothing is paid.', icon: 'query_stats' }} pagination={list.pagination} />
+    </div>
   )
 }

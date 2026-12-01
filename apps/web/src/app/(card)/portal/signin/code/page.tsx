@@ -13,7 +13,7 @@ export default async function PortalCodePage() {
   const locale = await requestLocale()
   return (
     <div lang={locale} className="contents">
-      <Suspense fallback={<LoadingState label={translator(locale)('auth.code_loading')} />}>
+      <Suspense fallback={<LoadingState plain label={translator(locale)('auth.code_loading')} />}>
         <PortalCode locale={locale} />
       </Suspense>
     </div>

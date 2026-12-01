@@ -33,6 +33,8 @@ export interface FormSubmission {
 
 export interface FormDialogProps {
   readonly title: string
+  /** One line under the title: what is being changed and how it stands now. */
+  readonly description?: ReactNode
   readonly size?: ModalSize
   readonly submitLabel: string
   readonly submitVariant?: ButtonVariant
@@ -50,7 +52,7 @@ export interface FormDialogProps {
  * focus on a failed submit, Cancel and one submit button. Mount it only while open, so each opening starts with
  * fresh fields.
  */
-export function FormDialog({ title, size = 'md', submitLabel, submitVariant = 'primary', onClose, onSubmit, children }: FormDialogProps) {
+export function FormDialog({ title, description, size = 'md', submitLabel, submitVariant = 'primary', onClose, onSubmit, children }: FormDialogProps) {
   const formId = useId()
   const [summary, setSummary] = useState<readonly SummaryItem[]>([])
   const [busy, setBusy] = useState(false)
@@ -77,7 +79,7 @@ export function FormDialog({ title, size = 'md', submitLabel, submitVariant = 'p
     </>
   )
   return (
-    <Modal open onClose={busy ? () => undefined : onClose} title={title} size={size} footer={footer}>
+    <Modal open onClose={busy ? () => undefined : onClose} title={title} description={description} size={size} footer={footer}>
       <form id={formId} className={FORM} onSubmit={submit} onChange={() => setIdempotencyKey(null)} noValidate>
         <ErrorSummary items={summary} />
         {children}

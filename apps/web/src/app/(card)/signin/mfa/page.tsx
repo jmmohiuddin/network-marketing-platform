@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Verification code' }
 
 export default function MfaVerificationPage() {
   return (
-    <Suspense fallback={<LoadingState label="Loading verification" />}>
+    <Suspense fallback={<LoadingState plain label="Loading verification" />}>
       <MfaVerification />
     </Suspense>
   )

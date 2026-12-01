@@ -7,7 +7,6 @@ import { Button, LinkButton } from '../../../components/button'
 import { ErrorSummary, type SummaryItem } from '../../../components/error-summary'
 import { Select, TextInput } from '../../../components/form-field'
 import { PageHeader } from '../../../components/page-header'
-import { Stepper, type Step } from '../../../components/stepper'
 import { useToast } from '../../../components/toast'
 import { isApiError, newIdempotencyKey } from '../../../lib/api'
 import { emailError, requiredError } from '../../../lib/validation'
@@ -27,12 +26,18 @@ const MAX_PACK_LENGTH = 64 // ops/routes.ts market_pack max(64)
 const UUID_EXAMPLE = '0b9e6c1a-1f2d-4c3b-9a8e-7d6c5b4a3f21'
 // Each card's legend holds its h2, so the outline runs h1 > h2 section > h3 market (BUG-041); the group keeps its name.
 const CARD_LEGEND = 'font-section-heading text-section-heading text-on-surface mb-space-sm'
-// FR-TEN-001 lifecycle: this form is the first step; a second vendor user approves; go-live needs a breach contact.
-const PROVISIONING_STEPS: readonly Step[] = [
-  { label: 'Create the tenant', status: 'current', detail: 'This form' },
-  { label: 'Second vendor user approves', status: 'todo', detail: 'Admins are invited then' },
-  { label: 'Go live', status: 'todo', detail: 'Needs a breach contact' },
-]
+// Suggestions only (the fields stay free text; the API validates ISO codes and zones): the common currencies, and the
+// time zones this browser knows (Intl.supportedValuesOf is missing in older browsers: then none are offered).
+const CURRENCY_SUGGESTIONS = ['EUR', 'USD', 'GBP', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'BGN', 'CAD', 'AUD', 'NZD', 'JPY', 'CNY', 'HKD', 'SGD', 'INR', 'BRL', 'MXN', 'ZAR', 'TRY', 'AED']
+function timeZoneSuggestions(): readonly string[] {
+  try {
+    return (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ?? []
+  } catch {
+    return []
+  }
+}
+const CURRENCY_LIST = 'provision-currencies'
+const ZONE_LIST = 'provision-time-zones'
 
 const TENANT_FIELDS = ['legal_name', 'slug', 'region', 'isolation_tier', 'dpa_document_id', 'first_admin.email', 'first_admin.display_name', 'second_admin.email', 'second_admin.display_name'] as const
 const MARKET_FIELDS = ['code', 'currency', 'minor_unit', 'time_zone', 'languages', 'market_pack'] as const
@@ -212,26 +217,29 @@ export function ProvisionTenantPage() {
       <PageHeader
         title="Provision tenant"
         breadcrumbs={[{ label: 'Tenants', href: '/vendor' }, { label: 'Provision tenant' }]}
-        summary="Creates the tenant in provisioning with its region, markets and two admins. A second vendor user approves it."
+        summary="Creates the tenant in provisioning with its region, markets and two admins. After you create it, another vendor user approves it; it goes live once it has a breach-notification contact."
       />
-      <Stepper label="Provisioning steps" steps={PROVISIONING_STEPS} />
-      <form className={FORM} onSubmit={submit} noValidate>
+      <form className={`${FORM} [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_button]:scroll-mb-24`} onSubmit={submit} noValidate>
         <ErrorSummary items={summary} />
-        <div className={SECTION_CARD}>
+        <datalist id={CURRENCY_LIST}>{CURRENCY_SUGGESTIONS.map((code) => <option key={code} value={code} />)}</datalist>
+        <datalist id={ZONE_LIST}>{timeZoneSuggestions().map((zone) => <option key={zone} value={zone} />)}</datalist>
+        <div className={SECTION_CARD} data-testid="card">
         <fieldset className={FIELDSET}>
           <legend className={CARD_LEGEND}><h2>Tenant</h2></legend>
-          {tenantField('legal_name', 'Legal name')}
-          {tenantField('slug', 'Slug', { helper: 'Lower-case letters, digits and hyphens; staff sign in with it.' })}
-          {tenantField('region', 'Data region', { helper: 'Where all of the tenant’s data, backups and exports stay, for example eu. It cannot change after the first data load.' })}
-          <Select
-            id={fieldIdOf('isolation_tier')}
-            label="Isolation tier"
-            placeholder="Choose a tier"
-            value={tenant.isolation_tier}
-            error={errors.isolation_tier}
-            options={[{ value: 'pooled', label: 'Pooled database (row-level isolation)' }, { value: 'dedicated', label: 'Dedicated database' }]}
-            onChange={(event) => setTenant({ ...tenant, isolation_tier: event.target.value })}
-          />
+          <div className={PAIR}>
+            {tenantField('legal_name', 'Legal name')}
+            {tenantField('slug', 'Slug', { helper: 'Lower-case letters, digits and hyphens; staff sign in with it.' })}
+            {tenantField('region', 'Data region', { helper: 'Where all of the tenant’s data, backups and exports stay, for example eu. It cannot change after the first data load.' })}
+            <Select
+              id={fieldIdOf('isolation_tier')}
+              label="Isolation tier"
+              placeholder="Choose a tier"
+              value={tenant.isolation_tier}
+              error={errors.isolation_tier}
+              options={[{ value: 'pooled', label: 'Pooled database (row-level isolation)' }, { value: 'dedicated', label: 'Dedicated database' }]}
+              onChange={(event) => setTenant({ ...tenant, isolation_tier: event.target.value })}
+            />
+          </div>
           {tenantField('dpa_document_id', 'Signed data processing agreement ID', { helper: `A UUID, like ${UUID_EXAMPLE}. Required before a tenant is created.` })}
         </fieldset>
         </div>
@@ -254,6 +262,7 @@ export function ProvisionTenantPage() {
                     label={MARKET_LABELS[field].label}
                     helper={MARKET_LABELS[field].helper}
                     inputMode={field === 'minor_unit' ? 'numeric' : undefined}
+                    list={field === 'currency' ? CURRENCY_LIST : field === 'time_zone' ? ZONE_LIST : undefined}
                     value={market[field]}
                     error={errors[`markets.${index}.${field}`]}
                     onChange={(event) => updateMarket(market.id, field, event.target.value)}
@@ -280,19 +289,24 @@ export function ProvisionTenantPage() {
         <div className={SECTION_CARD}>
         <fieldset className={FIELDSET}>
           <legend className={CARD_LEGEND}><h2>First admin</h2></legend>
-          {tenantField('first_admin.email', 'Email address', { type: 'email', helper: 'Invited only after the second vendor user approves.' })}
-          {tenantField('first_admin.display_name', 'Name', { optional: true })}
+          <div className={PAIR}>
+            {tenantField('first_admin.email', 'Email address', { type: 'email', helper: 'Invited only after the second vendor user approves.' })}
+            {tenantField('first_admin.display_name', 'Name', { optional: true })}
+          </div>
         </fieldset>
         </div>
         <div className={SECTION_CARD}>
         <fieldset className={FIELDSET}>
           <legend className={CARD_LEGEND}><h2>Second admin</h2></legend>
           <p className={NOTE}>Giving anyone an admin or approver role needs a second admin to approve it, so every tenant starts with two.</p>
-          {tenantField('second_admin.email', 'Email address', { type: 'email', helper: 'A different person from the first admin, invited at the same time.' })}
-          {tenantField('second_admin.display_name', 'Name', { optional: true })}
+          <div className={PAIR}>
+            {tenantField('second_admin.email', 'Email address', { type: 'email', helper: 'A different person from the first admin, invited at the same time.' })}
+            {tenantField('second_admin.display_name', 'Name', { optional: true })}
+          </div>
         </fieldset>
         </div>
-        <div className={ACTIONS}>
+        {/* The submit stays in reach however long the form is: the page is 1,700 px on a desktop and over 2,300 on a phone. */}
+        <div className={`${ACTIONS} sticky bottom-0 z-10 -mx-space-lg px-space-lg py-space-sm bg-surface-container-lowest border-t border-outline-variant`}>
           <LinkButton href="/vendor">Cancel</LinkButton>
           <Button type="submit" variant="primary" icon="add_circle" loading={busy} data-testid="primary-action">Create tenant</Button>
         </div>

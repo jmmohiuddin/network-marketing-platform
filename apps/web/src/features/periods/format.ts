@@ -129,6 +129,46 @@ const SUPERSEDED_CAUSES: Readonly<Record<string, string>> = {
   settlement_missing: 'This run was calculated before the ledger existed',
 }
 
+/**
+ * A calendar month in the calendar's zone as "Nov 2026"; any other span keeps its two dates (periodName). The short name
+ * is for sentences and button labels, where "Nov 1, 2026 – Nov 30, 2026" wraps on a phone.
+ */
+export function periodShort(startsAt: string, endsAt: string, timeZone: string): string {
+  const parts = (instant: number) => {
+    const found = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone }).formatToParts(new Date(instant))
+    const value = (type: string) => Number(found.find((part) => part.type === type)?.value)
+    return { year: value('year'), month: value('month'), day: value('day') }
+  }
+  const first = parts(new Date(startsAt).getTime())
+  const last = parts(new Date(endsAt).getTime() - 1)
+  const monthly = first.day === 1 && first.year === last.year && first.month === last.month && last.day === new Date(Date.UTC(last.year, last.month, 0)).getUTCDate()
+  return monthly
+    ? new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric', timeZone }).format(new Date(startsAt))
+    : periodName(startsAt, endsAt, timeZone)
+}
+
+/** Where a period stands in the page's three groups: waiting on someone, not yet at its cut-off, or finished with. */
+export type PeriodGroup = 'attention' | 'upcoming' | 'history'
+
+export function periodGroup(period: Pick<PeriodRow, 'state' | 'cut_off_passed'>): PeriodGroup {
+  if (period.state === 'closed') return 'history'
+  return period.cut_off_passed ? 'attention' : 'upcoming'
+}
+
+/** Blockers that hold for the whole market, not for one period: said once by the status band, not on every row. */
+const MARKET_LEVEL = new Set(['SYNC_BEHIND'])
+
+/**
+ * Blockers worth a chip on a period's row. Before cut-off and a calendar without a plan are said once (a sentence on the
+ * page); the target period's own blockers are in the status band, and so is a market-level one (order sync) on every row.
+ */
+export function rowBlockers(period: Pick<PeriodRow, 'blockers'>, options: { readonly planned: boolean; readonly stated: ReadonlySet<string>; readonly isTarget?: boolean }): readonly Blocker[] {
+  if (options.isTarget === true) return []
+  return listedBlockers(period).filter((blocker) => blocker.code !== 'BEFORE_CUTOFF'
+    && !(blocker.code === 'PLAN_VERSION_MISSING' && !options.planned)
+    && !(MARKET_LEVEL.has(blocker.code) && options.stated.has(blocker.code)))
+}
+
 /** 409 RUN_SUPERSEDED with its reason in words; any other error is returned unchanged. */
 export function supersededText(error: unknown): unknown {
   if (!(error instanceof ApiError) || error.code !== 'RUN_SUPERSEDED') return error

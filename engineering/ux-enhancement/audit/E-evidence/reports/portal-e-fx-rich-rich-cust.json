@@ -1,0 +1,282 @@
+[
+ {
+  "path": "/portal/customers",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 944,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 13,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 19,
+   "13px": 2,
+   "16px": 11,
+   "18px": 1,
+   "20px": 1
+  },
+  "axe": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "nodes": 3,
+    "sample": "li:nth-child(1) > .p-space-md.rounded-xl.bg-surface-container-lowest > .items-start.flex-w"
+   }
+  ]
+ },
+ {
+  "path": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "title": "Customer",
+  "lang": "en",
+  "h1": [
+   "Mia Becker"
+  ],
+  "h2": [
+   "Serviced by you",
+   "Last orders"
+  ],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 944,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 13,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 19,
+   "13px": 2,
+   "16px": 11,
+   "18px": 1,
+   "20px": 1
+  },
+  "axe": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "nodes": 3,
+    "sample": "li:nth-child(1) > .p-space-md.rounded-xl.bg-surface-container-lowest > .items-start.flex-w"
+   }
+  ]
+ },
+ {
+  "path": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "title": "Customer",
+  "lang": "en",
+  "h1": [
+   "Mia Becker"
+  ],
+  "h2": [
+   "Serviced by you",
+   "Last orders"
+  ],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 13,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 19,
+   "13px": 2,
+   "16px": 11,
+   "18px": 1,
+   "20px": 1
+  },
+  "axe": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "nodes": 3,
+    "sample": "li:nth-child(1) > .p-space-md.rounded-xl.bg-surface-container-lowest > .items-start.flex-w"
+   }
+  ]
+ },
+ {
+  "path": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "title": "Customer",
+  "lang": "en",
+  "h1": [
+   "Mia Becker"
+  ],
+  "h2": [
+   "Serviced by you",
+   "Last orders"
+  ],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 13,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 19,
+   "13px": 2,
+   "16px": 11,
+   "18px": 1,
+   "20px": 1
+  },
+  "axe": [
+   {
+    "id": "color-contrast",
+    "impact": "serious",
+    "nodes": 3,
+    "sample": "li:nth-child(1) > .p-space-md.rounded-xl.bg-surface-container-lowest > .items-start.flex-w"
+   }
+  ]
+ },
+ {
+  "path": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers/40000000-0000-4000-8000-000000000001",
+  "title": "Customer",
+  "lang": "en",
+  "h1": [
+   "Mia Becker"
+  ],
+  "h2": [
+   "Serviced by you",
+   "Last orders"
+  ],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ }
+]

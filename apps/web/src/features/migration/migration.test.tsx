@@ -117,7 +117,10 @@ describe('SC-16 migrations list', () => {
       'POST /v1/migrations': () => ok(migration(), 201),
     })
     renderAs(CONSULTANT, <MigrationsList />, fetchMock)
-    expect(await screen.findByRole('link', { name: 'Open migration AT' })).toBeTruthy()
+    // The whole row opens the migration (no separate Open button).
+    expect((await screen.findByRole('link', { name: /^AT/ })).getAttribute('href')).toBe(`/imports/migration/${ID}`)
+    // A loaded migration batch exists, so starting the migration is the primary action.
+    expect((await screen.findByRole('button', { name: 'New migration' })).dataset.testid).toBe('primary-action')
     await userEvent.click(screen.getByRole('button', { name: 'New migration' }))
     const dialog = await screen.findByRole('dialog')
     const batchOption = await within(dialog).findByRole('option', { name: 'AT · 2026-08 to 2026-10' })

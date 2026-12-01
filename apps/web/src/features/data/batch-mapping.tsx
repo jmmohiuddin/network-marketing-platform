@@ -10,7 +10,7 @@ import { useToast } from '../../components/toast'
 import { isApiError } from '../../lib/api'
 import { errorMessage } from '../../lib/messages'
 import type { Batch, MappingVersion } from './types'
-import { useResource } from '../../lib/use-resource'
+import { useResource, type Resource } from '../../lib/use-resource'
 import { CONTROLS } from './ui'
 
 // shortcut: the newest 200 versions (one API page) are offered; page through the list if a tenant ever has more.
@@ -35,12 +35,21 @@ export interface BatchMappingProps {
   readonly onAttached: () => void
 }
 
+/** The mapping versions of the batch's kind (D-B6-09: a batch attaches only a mapping of its own kind); nothing while no batch is given. */
+export function useMappingVersions(batch: Pick<Batch, 'kind'> | null): Resource<MappingVersion[]> {
+  return useResource<MappingVersion[]>(batch === null ? null : '/v1/import-mappings', { limit: VERSIONS_LIMIT, kind: batch?.kind })
+}
+
 /** validated | mapped: attach an approved mapping version (POST /v1/imports/:id/mapping). */
-export function BatchMapping({ batch, primary, onAttached }: BatchMappingProps) {
+export function BatchMapping(props: BatchMappingProps) {
+  const versions = useMappingVersions(props.batch)
+  return <BatchMappingBody {...props} versions={versions} />
+}
+
+/** The same with the versions read by the caller (the batch page also needs them for its stages). */
+export function BatchMappingBody({ batch, primary, onAttached, versions }: BatchMappingProps & { readonly versions: Resource<MappingVersion[]> }) {
   const api = useApi()
   const toast = useToast()
-  // D-B6-09: a batch attaches only a mapping of its own kind.
-  const versions = useResource<MappingVersion[]>('/v1/import-mappings', { limit: VERSIONS_LIMIT, kind: batch.kind })
   const approved = (versions.data ?? []).filter((version) => version.state === 'approved')
   const [chosen, setChosen] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,7 +61,7 @@ export function BatchMapping({ batch, primary, onAttached }: BatchMappingProps) 
   if (approved.length === 0) {
     return (
       <Banner tone="info" title="No mapping version is approved yet" action={mappingLink}>
-        Open the mapping, map the partner codes of this batch and save a draft. Someone other than its author approves it; then attach it here.
+        Open the mapping, map the partner codes of this batch and save a draft. A user with approval rights who did not save it approves the draft; then attach it here.
       </Banner>
     )
   }

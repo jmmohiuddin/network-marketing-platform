@@ -1,12 +1,11 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
-import { TextInput } from '../../components/form-field'
 import { leavePage } from '../../lib/leave-page'
 import { fieldErrors } from '../../lib/messages'
 import { afterSignInPath, PORTAL_HOME_PATH, realmOf, safeNext, tenantSlug } from '../../lib/navigation'
@@ -14,6 +13,7 @@ import { errorText } from '../portal/format'
 import { translator, type Locale, type Translate } from '../portal/i18n'
 import { AuthHeader } from './auth-card'
 import { emailProblem, passwordProblem } from './credentials'
+import { PasswordField, TouchInput, type PasswordFieldWords } from './fields'
 import { FirebaseSignIn, type SignInSession } from './firebase-sign-in'
 
 export const PORTAL_CODE_PATH = '/portal/signin/code'
@@ -91,7 +91,9 @@ export function PortalSignIn({ firebase, locale }: { readonly firebase: boolean;
   const [values, setValues] = useState<Readonly<Record<Field, string>>>({ tenant: knownTenant ?? '', email: '', password: '' })
   const [errors, setErrors] = useState<Readonly<Partial<Record<Field, string>>>>({})
   const [summary, setSummary] = useState<readonly SummaryItem[]>([])
+  const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const inputs: Readonly<Record<Field, RefObject<HTMLInputElement | null>>> = { tenant: useRef(null), email: useRef(null), password: useRef(null) }
   const fields: readonly Field[] = [...(knownTenant === null ? ['tenant' as const] : []), 'email', ...(method === 'password' ? ['password' as const] : [])]
   const company = () => values.tenant.trim().toLowerCase()
   const set = (field: Field, value: string) => setValues((current) => ({ ...current, [field]: value }))
@@ -105,8 +107,12 @@ export function PortalSignIn({ firebase, locale }: { readonly firebase: boolean;
       return message === null ? [] : [[field, message]]
     })) as Partial<Record<Field, string>>
     setErrors(found)
-    setSummary(only.filter((field) => found[field] !== undefined).map((field) => ({ fieldId: fieldId(field), message: found[field]! })))
-    return Object.keys(found).length === 0
+    setFailure(null)
+    const invalid = only.filter((field) => found[field] !== undefined)
+    // One mistake is shown on its field and focused; a summary only helps when there are several to find.
+    setSummary(invalid.length > 1 ? invalid.map((field) => ({ fieldId: fieldId(field), message: found[field]! })) : [])
+    if (invalid.length === 1) inputs[invalid[0]!].current?.focus()
+    return invalid.length === 0
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -125,8 +131,14 @@ export function PortalSignIn({ firebase, locale }: { readonly firebase: boolean;
       finish(data)
     } catch (error) {
       const server = fieldErrors(error)
-      const items = fields.filter((field) => server[field] !== undefined).map((field) => ({ fieldId: fieldId(field), message: server[field]! }))
-      setSummary(items.length > 0 ? items : [{ message: errorText(error, t) }])
+      const flagged = fields.filter((field) => server[field] !== undefined)
+      if (flagged.length > 0) {
+        setErrors(Object.fromEntries(flagged.map((field) => [field, server[field]!])))
+        setSummary(flagged.length > 1 ? flagged.map((field) => ({ fieldId: fieldId(field), message: server[field]! })) : [])
+        if (flagged.length === 1) inputs[flagged[0]!].current?.focus()
+      } else {
+        setFailure(errorText(error, t))
+      }
       setBusy(false)
     }
   }
@@ -134,25 +146,30 @@ export function PortalSignIn({ firebase, locale }: { readonly firebase: boolean;
   const switchTo = (other: Method) => {
     setMethod(other)
     setSummary([])
+    setFailure(null)
     setErrors({})
+  }
+  const passwordWords: PasswordFieldWords = {
+    show: t('auth.password_show'), hide: t('auth.password_hide'), showShort: t('auth.password_show_short'), hideShort: t('auth.password_hide_short'),
   }
 
   return (
     <>
-      <AuthHeader eyebrow={t('auth.eyebrow')} icon="lock" title={t('auth.title')}>
+      <AuthHeader title={t('auth.title')}>
         {method === 'code' ? t('auth.intro_code') : t('auth.intro_password')}
       </AuthHeader>
       {params.get('reason') === 'signed_out' && <Banner tone="info">{t('auth.signed_out')}</Banner>}
       <form className="flex flex-col gap-space-md" onSubmit={submit} noValidate>
         <ErrorSummary items={summary} title={t('auth.problem')} />
+        {failure !== null && <Banner tone="danger" title={t('auth.problem_title')}>{failure}</Banner>}
         {knownTenant === null
-          ? <TextInput id={fieldId('tenant')} label={t('auth.company')} helper={t('auth.company_helper')} autoComplete="organization" autoCapitalize="none" spellCheck={false}
+          ? <TouchInput ref={inputs.tenant} id={fieldId('tenant')} label={t('auth.company')} helper={t('auth.company_helper')} autoComplete="organization" autoCapitalize="none" spellCheck={false}
             value={values.tenant} error={errors.tenant} onChange={(event) => set('tenant', event.target.value)} />
-          : <TextInput id={fieldId('tenant')} label={t('auth.company')} readOnly value={knownTenant} helper={t('auth.company_from_link')} />}
-        <TextInput id={fieldId('email')} label={t('auth.email')} type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
+          : <TouchInput id={fieldId('tenant')} label={t('auth.company')} readOnly value={knownTenant} helper={t('auth.company_from_link')} />}
+        <TouchInput ref={inputs.email} id={fieldId('email')} label={t('auth.email')} type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
           value={values.email} error={errors.email} onChange={(event) => set('email', event.target.value)} />
         {method === 'password' && (
-          <TextInput id={fieldId('password')} label={t('auth.password')} type="password" autoComplete="current-password"
+          <PasswordField ref={inputs.password} id={fieldId('password')} words={passwordWords} label={t('auth.password')} autoComplete="current-password"
             value={values.password} error={errors.password} onChange={(event) => set('password', event.target.value)} />
         )}
         <Button type="submit" variant="primary" size="lg" icon={method === 'code' ? 'mail' : 'login'} loading={busy} className="w-full" data-testid="primary-action">
@@ -164,7 +181,7 @@ export function PortalSignIn({ firebase, locale }: { readonly firebase: boolean;
       </form>
       {firebase && (
         <FirebaseSignIn realm="portal" company={() => (check(knownTenant === null ? ['tenant'] : []) ? company() : null)} onSignedIn={finish}
-          onError={(message) => setSummary(message === null ? [] : [{ message }])} locale={locale} />
+          onError={(message) => setFailure(message)} locale={locale} />
       )}
     </>
   )

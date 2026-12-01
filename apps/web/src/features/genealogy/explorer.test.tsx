@@ -50,7 +50,9 @@ describe('GenealogyExplorer (SC-07)', () => {
   it('lists top-level positions and focuses one by URL', async () => {
     const user = userEvent.setup()
     renderAs(ANALYST, <GenealogyExplorer />, fetchByRoute({ 'GET /v1/genealogy/tree': () => tree({ focus: null, breadcrumbs: [], breadcrumbs_truncated: false, children: [node('A', { children_count: 2, subtree_count: 3 })] }) }))
-    expect(await screen.findByText('Read model version 4 is current.')).toBeTruthy()
+    expect(await screen.findByText('Owner A')).toBeTruthy()
+    // A current read model is the normal case: it says nothing (no status line, no banner).
+    expect(screen.queryByText(/Read model version/)).toBeNull()
     expect(screen.getByText('2 direct · 3 positions in subtree')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Focus A' }))
     expect(navigation.router.replace).toHaveBeenLastCalledWith(`/genealogy?root=${uid('A')}`)
@@ -60,7 +62,8 @@ describe('GenealogyExplorer (SC-07)', () => {
 
   it('shows breadcrumbs, the focused card, lazily loaded children and the inspector', async () => {
     const user = userEvent.setup()
-    navigation.search = `root=${uid('A')}`
+    // Below xl the inspector is a drawer; ?panel=position opens it (a link reproduces it).
+    navigation.search = `root=${uid('A')}&panel=position`
     const fetchMock = fetchByRoute({
       'GET /v1/genealogy/tree': (query) => (query.get('root') === uid('A')
         ? tree({ focus: node('A', { children_count: 1, subtree_count: 2 }), breadcrumbs: [node('ROOT')], breadcrumbs_truncated: false, children: [node('B', { children_count: 1, leg: '1' })] })
@@ -80,7 +83,7 @@ describe('GenealogyExplorer (SC-07)', () => {
     await user.click(screen.getByRole('button', { name: 'Show the 1 position under B' }))
     expect(await screen.findByText('Owner C')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Hide the 1 position under B' }).getAttribute('aria-expanded')).toBe('true')
-    const inspector = await screen.findByRole('complementary', { name: 'Position A' })
+    const inspector = await screen.findByRole('dialog', { name: 'Position A' })
     expect(within(inspector).getByRole('link', { name: 'Open participant record' }).getAttribute('href')).toBe('/people/p-A')
     expect(within(inspector).getByRole('link', { name: 'Request change' }).getAttribute('href')).toBe(`/cases/genealogy/new?position=${uid('A')}`)
     // BUG-088: a re-parent by the plan names the rule; the placement says how it was made.
@@ -94,7 +97,7 @@ describe('GenealogyExplorer (SC-07)', () => {
       'GET /v1/genealogy/tree': () => tree({ focus: null, breadcrumbs: [], breadcrumbs_truncated: false, children: [] }, { next_cursor: null, read_model: { ...CURRENT, source: 'system_of_record' } }),
     })
     renderAs(ANALYST, <GenealogyExplorer />, fetchMock)
-    expect(await screen.findByText('Read from the system of record')).toBeTruthy()
+    expect(await screen.findByText(/^Read from the system of record as it was on that date/)).toBeTruthy()
     expect(screen.getByText('No position in this tree at that date.')).toBeTruthy()
     const query = new URL(callsTo(fetchMock, 'GET', '/v1/genealogy/tree')[0]![0], 'http://x').searchParams
     expect([query.get('kind'), query.get('as_of'), query.get('known_at')]).toEqual(['placement', new Date('2026-11-16T23:59:59.999').toISOString(), new Date('2026-11-16T10:00').toISOString()])
@@ -106,6 +109,31 @@ describe('GenealogyExplorer (SC-07)', () => {
     }))
     expect(await screen.findByText('The tree changed and is being rebuilt')).toBeTruthy()
     expect(screen.getByText('0 direct')).toBeTruthy()
+  })
+
+  it('keeps the inspector closed below xl until "Position details" is chosen, and does not read the position before', async () => {
+    const user = userEvent.setup()
+    navigation.search = `root=${uid('A')}`
+    const fetchMock = fetchByRoute({
+      'GET /v1/genealogy/tree': () => tree({ focus: node('A', { children_count: 0, subtree_count: 0 }), breadcrumbs: [], breadcrumbs_truncated: false, children: [] }),
+    })
+    renderAs(SUPPORT, <GenealogyExplorer />, fetchMock)
+    const focus = await screen.findByTestId('focus-node')
+    // Active positions carry no status badge: a healthy state is not repeated.
+    expect(within(focus).queryByText('Active')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(callsTo(fetchMock, 'GET', `/v1/positions/${uid('A')}`)).toHaveLength(0)
+    await user.click(within(focus).getByRole('button', { name: 'Position details' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/genealogy?root=${uid('A')}&panel=position`)
+  })
+
+  it('keeps the dates behind one disclosure, closed until a date is in the URL', async () => {
+    navigation.search = ''
+    renderAs(SUPPORT, <GenealogyExplorer />, fetchByRoute({ 'GET /v1/genealogy/tree': () => tree({ focus: null, breadcrumbs: [], breadcrumbs_truncated: false, children: [] }) }))
+    const dates = (await screen.findByText('Dates')).closest('details')!
+    expect(dates.hasAttribute('open')).toBe(false)
+    expect(within(dates).getByText('Today')).toBeTruthy()
+    expect(within(dates).getByLabelText('As of (valid time)')).toBeTruthy()
   })
 
   it('searches and focuses a result', async () => {

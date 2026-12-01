@@ -1,0 +1,25 @@
+import { open, QA, BASE } from './mock.mjs'
+const vp = process.argv[2] ?? 'desktop'
+const PL = '00000000-0000-4000-8000-000000000101'
+const { browser, page } = await open('planadmin@acme.example', vp, {})
+await page.goto(`${BASE}/plans/${PL}/versions/3`, { waitUntil: 'networkidle' }); await page.waitForTimeout(500)
+const addBtn = page.getByRole('button', { name: 'Add rule' })
+await addBtn.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(400)
+console.log('focus after open drawer:', await page.evaluate(() => document.activeElement?.tagName + ' ' + (document.activeElement?.id ?? '') + ' in dialog=' + !!document.activeElement?.closest('dialog')))
+await page.getByRole('button', { name: 'Save rule' }).click(); await page.waitForTimeout(400)
+await page.screenshot({ path: `${QA}/audit_b/out/rule-drawer-errors.${vp}.png` })
+console.log('focus after invalid save:', await page.evaluate(() => document.activeElement?.tagName + ' ' + (document.activeElement?.textContent ?? '').slice(0, 50)))
+await page.getByLabel('Rule key').fill('Bad Key!')
+await page.getByLabel('Kind').selectOption({ index: 3 })
+await page.getByLabel('Parameters (JSON)').fill('{ rate: 5 ')
+await page.getByRole('button', { name: 'Save rule' }).click(); await page.waitForTimeout(400)
+await page.screenshot({ path: `${QA}/audit_b/out/rule-drawer-errors2.${vp}.png` })
+const sel = await page.evaluate(() => [...document.querySelectorAll('dialog [aria-invalid=true]')].map((e) => e.id + ':' + (e.getAttribute('aria-describedby') ?? 'none')))
+console.log('invalid fields with describedby:', JSON.stringify(sel))
+await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+console.log('focus after Esc:', await page.evaluate(() => document.activeElement?.tagName + ' ' + (document.activeElement?.textContent ?? '').slice(0, 30)))
+// tabs by keyboard
+await page.getByRole('tab', { name: 'Rules' }).focus()
+await page.keyboard.press('ArrowRight'); await page.waitForTimeout(200)
+console.log('tab after ArrowRight:', await page.evaluate(() => document.activeElement?.textContent), page.url().split('?')[1])
+await browser.close()

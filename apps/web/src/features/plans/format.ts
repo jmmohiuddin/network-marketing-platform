@@ -52,6 +52,23 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
 export const RULE_KINDS = Object.keys(KIND_LABELS)
 
 export const kindLabel = (kind: string): string => KIND_LABELS[kind] ?? kind
+
+/** The kind picker's groups, in the order a plan is read: what is measured, ranks, bonuses, limits, genealogy. */
+const KIND_GROUPS: readonly { readonly label: string; readonly includes: (kind: string) => boolean }[] = [
+  { label: 'Measures', includes: (kind) => kind.startsWith('volume.') || kind.startsWith('count.') || kind === 'measure.derived' || kind === 'customer_roll_up' || kind === 'points_factor' },
+  { label: 'Ranks and state', includes: (kind) => kind === 'ladder' || kind === 'carry' || kind === 'counter' },
+  { label: 'Bonuses', includes: (kind) => kind.startsWith('pay.') },
+  { label: 'Limits', includes: (kind) => kind.startsWith('limit.') || kind === 'cap' },
+  { label: 'Genealogy', includes: (kind) => kind.startsWith('genealogy.') },
+]
+
+/** The given kinds as picker groups (labels from KIND_LABELS); a kind no group names ends up under "Other". */
+export function kindGroups(kinds: readonly string[]): readonly { readonly label: string; readonly options: readonly { readonly value: string; readonly label: string }[] }[] {
+  const option = (kind: string) => ({ value: kind, label: kindLabel(kind) })
+  const grouped = KIND_GROUPS.map((group) => ({ label: group.label, options: kinds.filter(group.includes).map(option) }))
+  const other = kinds.filter((kind) => !KIND_GROUPS.some((group) => group.includes(kind)))
+  return [...grouped, { label: 'Other', options: other.map(option) }].filter((group) => group.options.length > 0)
+}
 export const isBonus = (kind: string): boolean => kind.startsWith('pay.')
 /** Measures a bonus, cap or pool can name. */
 export const isMeasure = (kind: string): boolean => kind.startsWith('volume.') || kind.startsWith('count.') || kind === 'measure.derived'

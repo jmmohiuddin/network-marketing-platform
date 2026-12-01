@@ -148,7 +148,34 @@ describe('OverviewPage (SC-35)', () => {
     const banner = await screen.findByText('Some figures may lack orders')
     expect(banner.closest('[role="status"]')!.textContent).toContain('DE: Web shop is behind.')
     expect(screen.queryByTestId('kpis')).toBeNull() // several markets: no figure is summed across currencies
-    expect(screen.getByText(/Choose a market to see its figures/)).toBeTruthy()
+    // The default view is one card per market with its latest finished period, so a number is on screen without a click.
+    const cards = screen.getByTestId('market-cards')
+    expect(within(cards).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['DE', 'AT'])
+    const de = within(cards).getByRole('heading', { name: 'DE' }).closest('section')!
+    expect(de.textContent).toContain('Net sales10,000.00 EUR')
+    expect(de.textContent).toContain('Commission paid2,500.00 EUR')
+    expect(de.textContent).toContain('Active earners14')
+    expect(within(de).getByText('Order sync behind')).toBeTruthy()
+    expect(within(within(cards).getByRole('heading', { name: 'AT' }).closest('section')!).getByText('Order sync current')).toBeTruthy()
+    expect(within(cards).getByRole('link', { name: 'Open the figures of DE' }).getAttribute('href')).toBe(`/overview?market=${M}`)
+    // The table of every column stays, one tap away, for comparing markets.
+    expect(screen.getByRole('table', { name: 'Markets and their finished period' })).toBeTruthy()
+  })
+
+  it('opens straight on the figures and trend when one market is in scope, with no market select to use', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/periods': () => json(200, { data: { calendars: [CAL], periods: PERIODS }, meta: { next_cursor: null } }),
+      'GET /v1/dashboards/executive': () => answer({ rows: [ROW], trend: TREND }),
+    })
+    renderAs(EXEC, <OverviewPage />, fetchMock)
+    const kpis = await screen.findByTestId('kpis')
+    expect(kpis.textContent).toContain('Net sales10,000.00 EUR')
+    expect(await screen.findByRole('figure', { name: 'Last 2 finished periods of DE' })).toBeTruthy()
+    expect(screen.queryByLabelText('Market')).toBeNull()
+    expect(screen.getByLabelText('Period')).toBeTruthy()
+    await vi.waitFor(() => expect(callsTo(fetchMock, 'GET', '/v1/dashboards/executive').some(([url]) => url.includes(`market_id=${M}`))).toBe(true))
+    expect(screen.queryByTestId('market-cards')).toBeNull()
   })
 
   it('says when no period is committed yet, and shows a load failure with Try again', async () => {

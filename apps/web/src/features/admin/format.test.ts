@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BASE_ROLE_PERMISSIONS, durationLabel, fromLocalInput, isUuid, marketScopeLabel, permissionLabel, remainingLabel, requestableScopes, supportApproverRoles,
+  BASE_ROLE_PERMISSIONS, durationLabel, fromLocalInput, groupSupportScopes, isUuid, marketScopeLabel, permissionLabel, remainingLabel, requestableScopes, supportApproverRoles,
   supportApproverText, supportScopeLabel, toLocalInput, unapprovableAreas,
 } from './format'
 
@@ -97,6 +97,17 @@ describe('admin format helpers', () => {
     expect(supportApproverRoles('export')).toEqual([])
     expect(supportApproverText('audit.read')).toBe('Approved by: Tenant admin')
     expect(supportApproverText('snapshot.create')).toMatch(/^No base role can approve this/)
+  })
+
+  it('groups the areas of a support-session request in a fixed order and keeps unknown areas under Other', () => {
+    expect(groupSupportScopes(['audit.read', 'order.read', 'ledger.read', 'something.new', 'compliance.read', 'import.manage'])).toEqual([
+      { group: 'Data and imports', scopes: ['import.manage'] },
+      { group: 'People and orders', scopes: ['order.read'] },
+      { group: 'Money and tax', scopes: ['ledger.read'] },
+      { group: 'Compliance and cases', scopes: ['audit.read', 'compliance.read'] },
+      { group: 'Other', scopes: ['something.new'] },
+    ])
+    expect(groupSupportScopes([])).toEqual([])
   })
 
   it('BUG-047: lists the areas the user cannot approve over all markets', () => {

@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Privacy request' }
 
 export default function PrivacyRequestPage() {
   return (
-    <Suspense fallback={<LoadingState label="Loading the request form" />}>
+    <Suspense fallback={<LoadingState plain label="Loading the request form" />}>
       <PublicRequestForm />
     </Suspense>
   )

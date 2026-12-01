@@ -5,16 +5,17 @@ import { useState } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
-import { CodeInput } from '../../components/code-input'
-import { SignOutButton } from '../../components/sign-out-button'
+import { CodeInput, type CodeWords } from '../../components/code-input'
+import { SignOutButton, useSignOut } from '../../components/sign-out-button'
 import { useToast } from '../../components/toast'
-import { TOTP_ENROL_PATH, TotpSteps, type TotpEnrolment } from '../../components/totp-steps'
+import { TOTP_ENROL_PATH, type TotpEnrolment } from '../../components/totp-steps'
 import { isApiError } from '../../lib/api'
 import { leavePage } from '../../lib/leave-page'
 import { errorMessage } from '../../lib/messages'
-import { MFA_VERIFY_PATH, realmOf, safeNext, withNext } from '../../lib/navigation'
+import { MFA_VERIFY_PATH, realmOf, safeNext, withNext, type Realm } from '../../lib/navigation'
 import { useMe } from '../../lib/session'
-import { AuthFooter, AuthHeader, IdentityBox } from './auth-card'
+import { AUTH_TEXT, AuthFooter, AuthHeader } from './auth-card'
+import { ENROL_STEPS, EnrolSteps } from './enrol-steps'
 
 /** The page to continue to (from ?next=), its realm, and the MFA pages' shared redirect; portal: a portal page (MFA optional). */
 function useTarget() {
@@ -25,25 +26,50 @@ function useTarget() {
 
 // Leaving the auth pages is a full page load (leavePage): app pages then run under their own, narrower CSP.
 
+const CODE_WORDS: CodeWords = {
+  label: 'Authenticator code',
+  helper: 'Codes change every 30 seconds.',
+  required: 'Enter the 6-digit code from your authenticator app.',
+  digits: 'The code has 6 digits.',
+}
+
+/** The way out of the code step for someone on the wrong account: it ends the half-open session and returns to sign-in. */
+function UseDifferentAccount({ realm, tenant }: { readonly realm: Realm; readonly tenant: string | null }) {
+  const { busy, error, signOut } = useSignOut(realm, tenant)
+  return (
+    <>
+      <Button variant="tertiary" icon="logout" loading={busy} onClick={signOut}>Use a different account</Button>
+      {error !== null && <span role="alert" className="font-caption text-caption text-error">{error}</span>}
+    </>
+  )
+}
+
 /** SC-27 second step: the code from the enrolled authenticator app. */
 export function MfaVerification() {
   const { realm, destination } = useTarget()
-  // Who is signing in; the box is left out while loading or if it cannot be read (the code step works without it).
+  // Who is signing in; the line is left out while loading or if it cannot be read (the code step works without it).
   const { me } = useMe()
+  const roles = me?.roles.map((role) => role.name).join(', ') ?? ''
   return (
     <>
-      <AuthHeader eyebrow="Second factor" icon="lock" title="Enter your verification code" step="Step 2 / 2">
-        Open your authenticator app and enter the 6-digit code it shows for this account.
+      <AuthHeader title="Enter your 6-digit code">
+        Open your authenticator app and enter the code it shows for this account.
       </AuthHeader>
-      {me !== null && <IdentityBox me={me} />}
+      {me !== null && (
+        <p className={AUTH_TEXT}>
+          Signing in as <span className="font-semibold text-on-surface">{me.user.display_name ?? me.user.email}</span>
+          {me.user.display_name === null ? '' : <> ({me.user.email})</>}{roles === '' ? '' : `, ${roles}`}.
+        </p>
+      )}
       <CodeInput
         idPrefix="mfa"
         endpoint="/v1/auth/sessions/current/mfa"
         autoFocus
-        submitLabel="Verify code"
+        submitLabel="Verify and continue"
+        words={CODE_WORDS}
         onVerified={() => leavePage(destination)}
       />
-      <AuthFooter><SignOutButton realm={realm} tenant={me?.tenant?.slug ?? null} /></AuthFooter>
+      <AuthFooter><UseDifferentAccount realm={realm} tenant={me?.tenant?.slug ?? null} /></AuthFooter>
     </>
   )
 }
@@ -83,7 +109,7 @@ export function MfaEnrolment() {
   }
 
   function verified() {
-    toast({ message: 'Your authenticator app is set up.' })
+    toast({ message: optional ? 'Your authenticator app is set up.' : 'Authenticator app set up. You will enter a code each time you sign in.' })
     // shortcut: a soft navigation keeps the toast, so this one session keeps the auth pages' wider CSP (csp.ts).
     router.replace(destination)
   }
@@ -91,25 +117,28 @@ export function MfaEnrolment() {
   if (enrolment === null) {
     return (
       <>
-        <AuthHeader eyebrow="Second factor" icon="phonelink_lock" title="Set up your authenticator app">
+        <AuthHeader title="Set up your authenticator app">
           {portal
             ? 'Protect your portal account with a second factor: after you set up an authenticator app on your phone, each sign-in also asks for the 6-digit code it shows.'
             : optional
-              ? 'Some actions, such as deciding a case, ask for a fresh code from an authenticator app. Set one up on your phone, one that shows 6-digit time-based codes.'
-              : 'Your role needs a second factor. You can open pages after you set up an authenticator app on your phone, one that shows 6-digit time-based codes.'}
+              ? 'Some actions, such as deciding a case, ask for a fresh code from an authenticator app. Set one up on your phone, one that shows 6-digit time-based codes. It takes about two minutes.'
+              : 'Your role needs a second step when you sign in: a 6-digit code from an app on your phone. It takes about two minutes.'}
         </AuthHeader>
+        <ol className="list-decimal pl-space-lg flex flex-col gap-space-xs font-body-md text-body-md text-on-surface">
+          {ENROL_STEPS.map((step) => <li key={step}>{step}</li>)}
+        </ol>
         {error !== null && <Banner tone="danger">{error}</Banner>}
-        <Button variant="primary" size="lg" icon="qr_code_2" loading={busy} onClick={start} className="w-full" data-testid="primary-action">Set up authenticator app</Button>
+        <Button variant="primary" size="lg" icon="qr_code_2" loading={busy} onClick={start} className="w-full" data-testid="primary-action">Start set-up</Button>
         <AuthFooter>{optional ? <Button variant="tertiary" onClick={() => leavePage(destination)}>Not now</Button> : <SignOutButton realm={realm} />}</AuthFooter>
       </>
     )
   }
   return (
     <>
-      <AuthHeader eyebrow="Second factor" icon="phonelink_lock" title="Set up your authenticator app">
+      <AuthHeader title="Set up your authenticator app">
         Add this account to your authenticator app, then enter the code it shows.
       </AuthHeader>
-      <TotpSteps enrolment={enrolment} idPrefix="enrol" onVerified={verified} />
+      <EnrolSteps enrolment={enrolment} onVerified={verified} />
     </>
   )
 }

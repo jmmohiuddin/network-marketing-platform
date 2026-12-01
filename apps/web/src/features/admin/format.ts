@@ -174,6 +174,31 @@ const SUPPORT_SCOPE_LABELS: Readonly<Record<string, string>> = {
   'case.grievance.read': 'Grievance cases and register',
 }
 
+/** The groups of a support-session request, in the order shown; every area sits in one (unknown ones in "Other"). */
+export const SUPPORT_SCOPE_GROUPS = ['Data and imports', 'People and orders', 'Money and tax', 'Plans and periods', 'Compliance and cases', 'Settings and access', 'Reporting', 'Other'] as const
+
+const SUPPORT_SCOPE_GROUP_OF: Readonly<Record<string, (typeof SUPPORT_SCOPE_GROUPS)[number]>> = {
+  'import.manage': 'Data and imports', 'mapping.edit': 'Data and imports', 'mapping.approve': 'Data and imports',
+  'participant.read': 'People and orders', 'genealogy.read': 'People and orders', 'order.read': 'People and orders', 'integration.read': 'People and orders',
+  'case.genealogy.read': 'People and orders', 'case.duplicate.read': 'People and orders',
+  'ledger.read': 'Money and tax', 'payout.read': 'Money and tax', 'tax.read': 'Money and tax', 'case.adjustment.read': 'Money and tax',
+  'case.write_off.read': 'Money and tax', 'case.bank_detail.read': 'Money and tax', 'case.returned_payment.read': 'Money and tax',
+  'plan.read': 'Plans and periods', 'period.read': 'Plans and periods', 'run.review': 'Plans and periods', 'trace.read': 'Plans and periods',
+  'guardrail.read': 'Plans and periods', 'case.restatement.read': 'Plans and periods',
+  'compliance.read': 'Compliance and cases', 'snapshot.create': 'Compliance and cases', export: 'Compliance and cases', 'audit.read': 'Compliance and cases',
+  'case.dispute.read': 'Compliance and cases', 'case.grievance.read': 'Compliance and cases',
+  'settings.manage': 'Settings and access', 'user.manage': 'Settings and access', 'market.manage': 'Settings and access', 'vendor_access.decide': 'Settings and access',
+  'dashboard.exec': 'Reporting',
+}
+
+/** The areas of a session request in groups (empty groups left out), each area in the order the API listed it. */
+export function groupSupportScopes(scopes: readonly string[]): { readonly group: string; readonly scopes: readonly string[] }[] {
+  return SUPPORT_SCOPE_GROUPS.flatMap((group) => {
+    const members = scopes.filter((scope) => (SUPPORT_SCOPE_GROUP_OF[scope] ?? 'Other') === group)
+    return members.length === 0 ? [] : [{ group, scopes: members }]
+  })
+}
+
 // BUG-048: areas with no screen to view yet (plans arrive in B3); never offered in a session request.
 const AREAS_WITHOUT_SCREEN: ReadonlySet<string> = new Set(['plan.activate'])
 

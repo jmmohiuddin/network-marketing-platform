@@ -3,16 +3,29 @@
 import Link from 'next/link'
 import { Button } from '../../components/button'
 import { DataTable } from '../../components/data-table'
-import { Checkbox } from '../../components/form-field'
+import { Disclosure } from '../../components/disclosure'
 import { StatusBadge } from '../../components/status-badge'
 import type { Market } from '../../lib/markets'
 import { shortId } from '../admin/format'
 import { tableError, usePagedList } from '../admin/resource'
 import { LinesTable } from './lines-tab'
 import { exceptionText, marketMoney, originLabel, periodText, signedMoney } from './format'
-import type { RunReview, TransitionRow } from './types'
+import type { RunException, RunReview, TransitionRow } from './types'
 
 const MONO = 'font-data-mono-sm text-data-mono-sm'
+
+/**
+ * The acknowledgement of a blocking exception: a checkbox with its label, 24 px square so it meets the target size
+ * (WCAG 2.5.8) where the shared Checkbox is 20 px. The page's list and the commit dialog share it, and its state.
+ */
+export function AckBox({ id, label, checked, onChange, className }: { readonly id?: string; readonly label: string; readonly checked: boolean; readonly onChange: (on: boolean) => void; readonly className?: string }) {
+  return (
+    <label className={['flex items-start gap-space-sm cursor-pointer font-body-sm text-body-sm text-on-surface', className].filter(Boolean).join(' ')}>
+      <input id={id} type="checkbox" className="h-6 w-6 shrink-0 accent-primary cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span className="pt-0.5">{label}</span>
+    </label>
+  )
+}
 const CARD = 'bg-surface-container-lowest p-space-md rounded-lg shadow-sm flex flex-col gap-space-sm'
 const HEADING = 'font-section-heading text-section-heading text-on-surface font-bold'
 
@@ -73,9 +86,26 @@ export function MoversTab({ review, market, zone, onLines }: TabProps & { readon
   )
 }
 
-/** Exceptions with stable ids; each blocking one needs an acknowledgement before the commit (FR-COMP-005). */
+const SYNC_STALE = 'sync_stale'
+
+/**
+ * Exceptions with stable ids; each blocking one needs an acknowledgement before the commit (FR-COMP-005) and is listed
+ * first with its checkbox. Information items need no action: they sit closed under "N more, no action".
+ */
 export function ExceptionsTab({ review, acknowledged, onAcknowledge }: { readonly review: RunReview; readonly acknowledged: ReadonlySet<string>; readonly onAcknowledge: ((id: string, on: boolean) => void) | null }) {
   const blocking = review.exceptions.filter((exception) => exception.blocking)
+  const information = review.exceptions.filter((exception) => !exception.blocking)
+  const item = (exception: RunException) => (
+    <li key={exception.id} className={`p-space-sm rounded flex items-start justify-between gap-space-sm ${exception.blocking && !acknowledged.has(exception.id) ? 'bg-error-container/20' : 'bg-surface-container-low'}`}>
+      <div className="flex flex-col gap-0.5 min-w-0">
+        {exception.blocking && onAcknowledge !== null
+          ? <AckBox label={exceptionText(exception)} checked={acknowledged.has(exception.id)} onChange={(on) => onAcknowledge(exception.id, on)} />
+          : <span className="font-body-sm text-body-sm text-on-surface">{exceptionText(exception)}</span>}
+        {exception.id === SYNC_STALE && <span className="font-caption text-caption text-secondary">Orders may be missing from this run. Acknowledge it before committing, or re-run once the sync recovers.</span>}
+      </div>
+      <StatusBadge state={exception.blocking ? 'blocked' : 'reviewed'} label={exception.blocking ? 'Blocking' : 'Information'} />
+    </li>
+  )
   return (
     <section className={CARD} aria-labelledby="exceptions-title">
       <div className="flex flex-wrap items-center justify-between gap-space-sm">
@@ -84,18 +114,15 @@ export function ExceptionsTab({ review, acknowledged, onAcknowledge }: { readonl
           {blocking.filter((exception) => acknowledged.has(exception.id)).length} of {blocking.length} blocking acknowledged
         </span>
       </div>
-      {review.exceptions.length === 0 ? <p className="font-body-sm text-body-sm text-secondary">No exception.</p> : (
-        <ul className="flex flex-col gap-space-xs">
-          {review.exceptions.map((exception) => (
-            <li key={exception.id} className={`p-space-sm rounded flex items-start justify-between gap-space-sm ${exception.blocking && !acknowledged.has(exception.id) ? 'bg-error-container/20' : 'bg-surface-container-low'}`}>
-              {exception.blocking && onAcknowledge !== null
-                ? <Checkbox label={exceptionText(exception)} checked={acknowledged.has(exception.id)} onChange={(event) => onAcknowledge(exception.id, event.target.checked)} />
-                : <span className="font-body-sm text-body-sm text-on-surface">{exceptionText(exception)}</span>}
-              <StatusBadge state={exception.blocking ? 'blocked' : 'reviewed'} label={exception.blocking ? 'Blocking' : 'Information'} />
-            </li>
-          ))}
-        </ul>
-      )}
+      {review.exceptions.length === 0 && <p className="font-body-sm text-body-sm text-secondary">No exception.</p>}
+      {blocking.length > 0 && <ul className="flex flex-col gap-space-xs" aria-label="Blocking exceptions">{blocking.map(item)}</ul>}
+      {information.length > 0 && (blocking.length === 0
+        ? <ul className="flex flex-col gap-space-xs" aria-label="Information">{information.map(item)}</ul>
+        : (
+          <Disclosure summary={`${information.length} more, no action`}>
+            <ul className="flex flex-col gap-space-xs" aria-label="Information">{information.map(item)}</ul>
+          </Disclosure>
+        ))}
     </section>
   )
 }

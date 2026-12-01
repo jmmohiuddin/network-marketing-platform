@@ -61,19 +61,48 @@ beforeEach(() => {
 })
 
 describe('ReconciliationPage (SC-34)', () => {
-  it('shows KPI cards per provider, the instructions and the exceptions, without unbacked controls', async () => {
-    renderAs(READER, <ReconciliationPage />, routes())
+  it('shows the totals per provider in one table and opens on the exceptions, with the instructions in the other tab, without unbacked controls', async () => {
+    const first = renderAs(READER, <ReconciliationPage />, routes())
     const kpis = await screen.findByTestId('kpis')
-    expect(within(kpis).getAllByText('23.00 EUR')).toHaveLength(2)
-    expect(within(kpis).getByText('46.00 EUR')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Bank file · DE' })).toBeTruthy()
-    const items = await screen.findByRole('table', { name: 'Payout instructions' })
-    expect(within(items).getByText('R01 insufficient funds')).toBeTruthy()
+    const totals = within(kpis).getByRole('table', { name: 'Totals per payout provider' })
+    expect(within(totals).getByText('Bank file · DE')).toBeTruthy()
+    expect(within(totals).getAllByText('23.00 EUR')).toHaveLength(2)
+    expect(within(totals).getByText('46.00 EUR')).toBeTruthy()
+    // One open exception: it leads, and the tab says how many are open.
+    const tabs = screen.getByRole('tablist', { name: 'Reconciliation views' })
+    expect(within(tabs).getByRole('tab', { name: /Exceptions 1 open/ }).getAttribute('aria-selected')).toBe('true')
     const exceptions = await screen.findByRole('table', { name: 'Payout exceptions' })
     expect(within(exceptions).getByText('Unknown reference')).toBeTruthy()
     expect(within(exceptions).queryByRole('button', { name: /Resolve/ })).toBeNull()
+    expect(screen.queryByRole('table', { name: 'Payout instructions' })).toBeNull()
     expect(screen.queryByTestId('primary-action')).toBeNull()
     expect(document.body.textContent).not.toMatch(/Reconciler|BAI2|Dossier|Notify payee|Batch resolve|wallet/i)
+    first.unmount()
+    navigation.search = 'tab=instructions'
+    renderAs(READER, <ReconciliationPage />, routes())
+    const items = await screen.findByRole('table', { name: 'Payout instructions' })
+    expect(within(items).getByText('R01 insufficient funds')).toBeTruthy()
+  })
+
+  it('opens on the instructions when no exception is open, and a state link opens them too', async () => {
+    const quiet = { 'GET /v1/payout-reconciliation/summary': () => ok({ providers: [{ ...SUMMARY, open_exceptions: 0 }] }), 'GET /v1/payout-exceptions': () => ok([]) }
+    const first = renderAs(READER, <ReconciliationPage />, routes(quiet))
+    expect(await screen.findByRole('table', { name: 'Payout instructions' })).toBeTruthy()
+    expect(within(screen.getByRole('tablist', { name: 'Reconciliation views' })).getByRole('tab', { name: 'Exceptions' })).toBeTruthy()
+    first.unmount()
+    navigation.search = 'state=returned'
+    renderAs(READER, <ReconciliationPage />, routes())
+    expect(await screen.findByRole('table', { name: 'Payout instructions' })).toBeTruthy()
+  })
+
+  it('offers the seven instruction states as a select on a phone and as chips from sm, over one URL parameter', async () => {
+    const user = userEvent.setup()
+    navigation.search = 'tab=instructions'
+    renderAs(READER, <ReconciliationPage />, routes())
+    await screen.findByRole('table', { name: 'Payout instructions' })
+    const select = screen.getByLabelText('State') as HTMLSelectElement
+    await user.selectOptions(select, 'returned')
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/payouts/reconciliation?tab=instructions&state=returned')
   })
 
   it('filters instructions by state through the URL', async () => {

@@ -7,7 +7,6 @@ import { errorMessage } from '../../lib/messages'
 import { integer } from './format'
 import type { Finding, PageMeta } from './types'
 import { useResource } from '../../lib/use-resource'
-import { CODE } from './ui'
 
 const PAGE_SIZE = 50
 
@@ -26,12 +25,13 @@ export function findingText(finding: Pick<Finding, 'code' | 'detail'>): string {
 }
 
 // Details come from the API, which never echoes personal data (email-like values are withheld there).
+// What to fix leads (the card's title on a phone); the code is a tag that stays in one piece.
 const COLUMNS: readonly DataTableColumn<Finding>[] = [
+  { key: 'detail', header: 'What to fix', cell: findingText },
   { key: 'file', header: 'File', cell: (finding) => finding.file },
   { key: 'row', header: 'Row', align: 'end', cell: (finding) => (finding.row_no === null ? 'Whole file' : integer(finding.row_no)) },
   { key: 'column', header: 'Column', cell: (finding) => finding.column_name ?? '—' },
-  { key: 'code', header: 'Code', cell: (finding) => <span className={CODE}>{finding.code}</span> },
-  { key: 'detail', header: 'What to fix', cell: findingText },
+  { key: 'code', header: 'Code', cell: (finding) => <span className="font-data-mono-sm text-data-mono-sm whitespace-nowrap">{finding.code}</span> },
 ]
 
 /** The batch's validation findings in the order found, 50 per page (GET /v1/imports/:id/errors). */

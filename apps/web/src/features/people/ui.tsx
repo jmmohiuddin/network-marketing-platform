@@ -1,5 +1,14 @@
 import type { ReactNode } from 'react'
+import type { Pagination } from '../../components/data-table'
 import { Icon } from '../../components/icon'
+import { countLabel } from '../../lib/format'
+
+/** The table's page bar only when there is another page: a single page needs no disabled Previous and Next, and says how many rows it shows. */
+export function pageBar(list: { readonly rows: readonly unknown[]; readonly loading?: boolean; readonly pagination: Pagination }): Pagination | undefined {
+  const { pagination } = list
+  if (!pagination.hasNext && !pagination.hasPrevious) return undefined
+  return { ...pagination, rangeText: list.loading === true ? undefined : `${countLabel(list.rows.length, 'row')} on this page` }
+}
 
 // sc_09 record card (Section 1 "Masked Identity & Contact Master"): bordered card, low header with icon and h2.
 export function RecordCard({ id, icon, title, action, testId, children }: { readonly id: string; readonly icon: string; readonly title: string; readonly action?: ReactNode; readonly testId?: string; readonly children: ReactNode }) {

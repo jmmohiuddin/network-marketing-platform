@@ -27,7 +27,8 @@ const VARIANT: Readonly<Record<ButtonVariant, string>> = {
   'destructive-solid': 'bg-error hover:bg-on-error-container text-on-error font-semibold shadow-sm',
 }
 
-const HEIGHT: Readonly<Record<ButtonSize, string>> = { sm: 'h-7 text-[11px]', md: 'h-8 text-body-sm', lg: 'h-11 text-section-heading' }
+// Phones: md is a 44 px target (WCAG 2.5.5 / platform guidance); sm (table rows) a 36 px one, never below 24 px (2.5.8).
+const HEIGHT: Readonly<Record<ButtonSize, string>> = { sm: 'h-7 max-sm:h-9 text-[11px]', md: 'h-8 max-sm:h-11 text-body-sm', lg: 'h-11 text-section-heading' }
 const PADDING: Readonly<Record<ButtonSize, string>> = { sm: 'px-2', md: 'px-space-sm', lg: 'px-space-md' }
 
 /** The class string of a button look, for elements that must stay native (a download link). */

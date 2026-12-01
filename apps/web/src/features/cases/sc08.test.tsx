@@ -54,7 +54,7 @@ describe('GenealogyCasePage (SC-08 change)', () => {
     const fetchMock = routes({ 'POST /v1/cases': () => apiError(409, 'GEN_CYCLE', 'This change would make the position its own ancestor.') })
     renderAs(SUPPORT, <GenealogyCasePage />, fetchMock)
     await choose('Position to move', 'C', /Choose P-C/)
-    await choose('Proposed parent', 'A', /Choose P-A/)
+    await choose('Move it under', 'A', /Choose P-A/)
     expect(screen.getByTestId('current-parent').textContent).toContain('P-B')
     await userEvent.selectOptions(screen.getByLabelText('Reason'), 'PARTICIPANT_REQUEST')
     await userEvent.upload(screen.getByLabelText('Evidence'), new File(['%PDF'], 'request.pdf', { type: 'application/pdf' }))
@@ -88,12 +88,12 @@ describe('GenealogyCasePage (SC-08 change)', () => {
       'POST /v1/cases/case1/evidence': () => ok({}, 201),
     })
     renderAs(SUPPORT, <GenealogyCasePage />, fetchMock)
-    await userEvent.click(screen.getByRole('radio', { name: /Correction/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Correct a past mistake/ }))
     await userEvent.click(screen.getByRole('radio', { name: /Placement tree/ }))
     expect(screen.getByLabelText(/Leg/)).toBeTruthy()
     await userEvent.click(screen.getByRole('radio', { name: /Sponsor tree/ }))
     await choose('Position to move', 'C', /Choose P-C/)
-    await choose('Proposed parent', 'A', /Choose P-A/)
+    await choose('Move it under', 'A', /Choose P-A/)
     expect(await screen.findByRole('radio', { name: /When the current parent started/ })).toBeTruthy()
     await userEvent.selectOptions(screen.getByLabelText('Reason'), 'DATA_ENTRY_ERROR')
     await userEvent.upload(screen.getByLabelText('Evidence'), new File(['%PDF'], 'request.pdf', { type: 'application/pdf' }))
@@ -117,12 +117,12 @@ describe('GenealogyCasePage (SC-08 change)', () => {
     })
     renderAs(SUPPORT, <GenealogyCasePage />, fetchMock)
     await choose('Position to move', 'C', /Choose P-C/)
-    await choose('Proposed parent', 'A', /Choose P-A/)
+    await choose('Move it under', 'A', /Choose P-A/)
     await userEvent.selectOptions(screen.getByLabelText('Reason'), 'PARTICIPANT_REQUEST')
     await userEvent.upload(screen.getByLabelText('Evidence'), new File(['%PDF'], 'request.pdf', { type: 'application/pdf' }))
     await userEvent.click(screen.getByRole('button', { name: 'Open genealogy change case' }))
     expect(await screen.findByText('The case is open')).toBeTruthy()
-    expect(screen.getByRole('radio', { name: /Correction/ }).matches(':disabled')).toBe(true)
+    expect(screen.getByRole('radio', { name: /Correct a past mistake/ }).matches(':disabled')).toBe(true)
     await userEvent.upload(screen.getByLabelText('Evidence'), new File(['%PDF-2'], 'other.pdf', { type: 'application/pdf' }))
     await userEvent.click(screen.getByRole('button', { name: 'Attach evidence' }))
     await vi.waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith('/cases/case1'))
@@ -149,10 +149,41 @@ describe('GenealogyCasePage (SC-08 change)', () => {
     renderAs(SUPPORT, <GenealogyCasePage />, fetchMock)
     await userEvent.click(screen.getByRole('button', { name: 'Open genealogy change case' }))
     const summary = await screen.findByRole('alert')
-    for (const text of ['Choose the position to move.', 'Choose the proposed parent.', 'Choose a reason.', 'Choose the evidence file.']) {
+    for (const text of ['Choose the position to move.', 'Choose the position to move it under.', 'Choose a reason.', 'Choose the evidence file.']) {
       expect(within(summary).getByText(text)).toBeTruthy()
     }
     expect(callsTo(fetchMock, 'POST', '/v1/cases')).toHaveLength(0)
+  })
+
+  it('drops a mistake from its field and from the summary as soon as it is fixed, and never moves focus while typing', async () => {
+    renderAs(SUPPORT, <GenealogyCasePage />, routes())
+    await userEvent.click(screen.getByRole('button', { name: 'Open genealogy change case' }))
+    const summary = await screen.findByRole('alert')
+    expect(document.activeElement).toBe(summary) // a submit takes focus to the list, once
+    expect(screen.getByLabelText('Reason').getAttribute('aria-invalid')).toBe('true')
+    await userEvent.selectOptions(screen.getByLabelText('Reason'), 'PARTICIPANT_REQUEST')
+    expect(within(summary).queryByText('Choose a reason.')).toBeNull()
+    expect(screen.getByLabelText('Reason').getAttribute('aria-invalid')).toBeNull()
+    expect(within(summary).getByText('Choose the position to move.')).toBeTruthy() // the others are still wrong
+    expect(document.activeElement).toBe(screen.getByLabelText('Reason')) // the fix did not pull focus back to the summary
+    await choose('Position to move', 'C', /Choose P-C/)
+    expect(within(summary).queryByText('Choose the position to move.')).toBeNull()
+    expect(screen.queryByText('Choose the position to move.')).toBeNull()
+  })
+
+  it('searches by itself after a pause in typing, and a result row is the whole target', async () => {
+    renderAs(SUPPORT, <GenealogyCasePage />, routes())
+    await userEvent.type(screen.getByLabelText('Position to move'), 'A-')
+    expect(await screen.findByRole('button', { name: /Choose P-A/ })).toBeTruthy() // no Search click
+  })
+
+  it('offers its two tasks and no third tab, and lists duplicates only on the duplicate page', () => {
+    renderAs(SUPPORT, <GenealogyCasePage />, routes())
+    const nav = screen.getByRole('navigation', { name: 'Genealogy and duplicate cases' })
+    expect(within(nav).getAllByRole('link')).toHaveLength(2)
+    expect(within(nav).getByRole('link', { name: /Sponsor and placement change/ })).toBeTruthy()
+    expect(within(nav).getByRole('link', { name: /Ownership transfer/ })).toBeTruthy()
+    expect(within(nav).queryByRole('link', { name: /Duplicate investigation/ })).toBeNull()
   })
 
   it('moves focus to Change after Choose and back to the search box after Change (WCAG 2.4.3)', async () => {
@@ -193,6 +224,12 @@ describe('DuplicatesPage (SC-08 duplicates)', () => {
     contact_masked: { email: 'a***@example.com' }, status: 'active', merged_into: null, enrolled_at: '2026-11-17T08:00:00.000Z',
     types: [{ type: { code: 'DIST', name: 'Distributor' }, valid_from: '2026-11-17T08:00:00.000Z', valid_to: null }],
     positions: [{ id: `pos-${ref}`, position_ref: `P-${ref}`, status: hold ? 'pending' : 'active', owned_to: null }], duplicate_hold: hold,
+  })
+
+  it('draws no tab strip for someone whose only task here is the duplicate page', () => {
+    renderAs(adminMe({ permissions: ['case.duplicate.read', 'participant.read'] }), <DuplicatesPage />, fetchByRoute({ 'GET /v1/cases': () => ok([]) }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Duplicate investigation' })).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Genealogy and duplicate cases' })).toBeNull()
   })
 
   it('compares the two participants, highlights the matched signal kinds, saves the outcome and submits', async () => {

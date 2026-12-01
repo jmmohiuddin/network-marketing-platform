@@ -1,0 +1,1410 @@
+[
+ {
+  "path": "/portal",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal",
+  "title": "Home",
+  "lang": "en",
+  "h1": [
+   "Welcome back, DE-A"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 8,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 3,
+   "13px": 1,
+   "16px": 5,
+   "20px": 5,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/earnings",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/earnings",
+  "title": "Earnings",
+  "lang": "en",
+  "h1": [
+   "Earnings"
+  ],
+  "h2": [
+   "Statements"
+  ],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/rank",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/rank",
+  "title": "Rank",
+  "lang": "en",
+  "h1": [
+   "Rank"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/team",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/team",
+  "title": "Team",
+  "lang": "en",
+  "h1": [
+   "Team"
+  ],
+  "h2": [
+   "People you sponsor",
+   "Deeper levels"
+  ],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 7,
+   "13px": 2,
+   "16px": 8,
+   "18px": 3,
+   "20px": 2
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 4,
+   "13px": 1,
+   "16px": 3,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more",
+  "title": "More",
+  "lang": "en",
+  "h1": [
+   "More"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 12,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "16px": 7,
+   "20px": 11
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/payment-details",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/payment-details",
+  "title": "Payment details and tax profile",
+  "lang": "en",
+  "h1": [
+   "Payment details and tax profile"
+  ],
+  "h2": [
+   "Payout account",
+   "Tax profile"
+  ],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "14px": 1,
+   "16px": 8,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/notifications",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/notifications",
+  "title": "Notifications and profile",
+  "lang": "en",
+  "h1": [
+   "Notifications and profile"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 4,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/language",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/language",
+  "title": "Language",
+  "lang": "en",
+  "h1": [
+   "Language"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "under24": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "fontSizes": {
+   "12px": 1,
+   "16px": 5,
+   "20px": 3
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/my-data",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/my-data",
+  "title": "My data",
+  "lang": "en",
+  "h1": [
+   "My data"
+  ],
+  "h2": [
+   "Make a request",
+   "Your requests"
+  ],
+  "overflowX": 0,
+  "height": 936,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 12,
+  "under44": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "under24": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "fontSizes": {
+   "12px": 5,
+   "13px": 4,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/tax-statements",
+  "vp": "m390",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/tax-statements",
+  "title": "Tax statements",
+  "lang": "en",
+  "h1": [
+   "Tax statements"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 844,
+  "viewport": 844,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal",
+  "title": "Home",
+  "lang": "en",
+  "h1": [
+   "Welcome back, DE-A"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 828,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 8,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 3,
+   "13px": 1,
+   "16px": 5,
+   "20px": 5,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/earnings",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/earnings",
+  "title": "Earnings",
+  "lang": "en",
+  "h1": [
+   "Earnings"
+  ],
+  "h2": [
+   "Statements"
+  ],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/rank",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/rank",
+  "title": "Rank",
+  "lang": "en",
+  "h1": [
+   "Rank"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/team",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/team",
+  "title": "Team",
+  "lang": "en",
+  "h1": [
+   "Team"
+  ],
+  "h2": [
+   "People you sponsor",
+   "Deeper levels"
+  ],
+  "overflowX": 0,
+  "height": 838,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 7,
+   "13px": 2,
+   "16px": 8,
+   "18px": 3,
+   "20px": 2
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 4,
+   "13px": 1,
+   "16px": 3,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more",
+  "title": "More",
+  "lang": "en",
+  "h1": [
+   "More"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 12,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "16px": 7,
+   "20px": 11
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/payment-details",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/payment-details",
+  "title": "Payment details and tax profile",
+  "lang": "en",
+  "h1": [
+   "Payment details and tax profile"
+  ],
+  "h2": [
+   "Payout account",
+   "Tax profile"
+  ],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "14px": 1,
+   "16px": 8,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/notifications",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/notifications",
+  "title": "Notifications and profile",
+  "lang": "en",
+  "h1": [
+   "Notifications and profile"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 4,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/language",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/language",
+  "title": "Language",
+  "lang": "en",
+  "h1": [
+   "Language"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 10,
+  "under44": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "under24": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "fontSizes": {
+   "12px": 1,
+   "16px": 5,
+   "20px": 3
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/my-data",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/my-data",
+  "title": "My data",
+  "lang": "en",
+  "h1": [
+   "My data"
+  ],
+  "h2": [
+   "Make a request",
+   "Your requests"
+  ],
+  "overflowX": 0,
+  "height": 936,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 12,
+  "under44": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "under24": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "fontSizes": {
+   "12px": 5,
+   "13px": 4,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/tax-statements",
+  "vp": "m360",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/tax-statements",
+  "title": "Tax statements",
+  "lang": "en",
+  "h1": [
+   "Tax statements"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 780,
+  "viewport": 780,
+  "headerH": 64,
+  "bottomNavH": 64,
+  "mainPadBottom": "96px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal",
+  "title": "Home",
+  "lang": "en",
+  "h1": [
+   "Welcome back, DE-A"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 8,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 3,
+   "13px": 1,
+   "16px": 5,
+   "20px": 5,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/earnings",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/earnings",
+  "title": "Earnings",
+  "lang": "en",
+  "h1": [
+   "Earnings"
+  ],
+  "h2": [
+   "Statements"
+  ],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/rank",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/rank",
+  "title": "Rank",
+  "lang": "en",
+  "h1": [
+   "Rank"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/team",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/team",
+  "title": "Team",
+  "lang": "en",
+  "h1": [
+   "Team"
+  ],
+  "h2": [
+   "People you sponsor",
+   "Deeper levels"
+  ],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 7,
+   "13px": 2,
+   "16px": 8,
+   "18px": 3,
+   "20px": 2
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 4,
+   "13px": 1,
+   "16px": 3,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more",
+  "title": "More",
+  "lang": "en",
+  "h1": [
+   "More"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 12,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "16px": 7,
+   "20px": 11
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/payment-details",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/payment-details",
+  "title": "Payment details and tax profile",
+  "lang": "en",
+  "h1": [
+   "Payment details and tax profile"
+  ],
+  "h2": [
+   "Payout account",
+   "Tax profile"
+  ],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "14px": 1,
+   "16px": 8,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/notifications",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/notifications",
+  "title": "Notifications and profile",
+  "lang": "en",
+  "h1": [
+   "Notifications and profile"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 4,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/language",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/language",
+  "title": "Language",
+  "lang": "en",
+  "h1": [
+   "Language"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "under24": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "fontSizes": {
+   "12px": 1,
+   "16px": 5,
+   "20px": 3
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/my-data",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/my-data",
+  "title": "My data",
+  "lang": "en",
+  "h1": [
+   "My data"
+  ],
+  "h2": [
+   "Make a request",
+   "Your requests"
+  ],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 12,
+  "under44": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "under24": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "fontSizes": {
+   "12px": 5,
+   "13px": 4,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/tax-statements",
+  "vp": "t768",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/tax-statements",
+  "title": "Tax statements",
+  "lang": "en",
+  "h1": [
+   "Tax statements"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 1024,
+  "viewport": 1024,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal",
+  "title": "Home",
+  "lang": "en",
+  "h1": [
+   "Welcome back, DE-A"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 8,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 3,
+   "13px": 1,
+   "16px": 5,
+   "20px": 5,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/earnings",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/earnings",
+  "title": "Earnings",
+  "lang": "en",
+  "h1": [
+   "Earnings"
+  ],
+  "h2": [
+   "Statements"
+  ],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/rank",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/rank",
+  "title": "Rank",
+  "lang": "en",
+  "h1": [
+   "Rank"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 6,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/team",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/team",
+  "title": "Team",
+  "lang": "en",
+  "h1": [
+   "Team"
+  ],
+  "h2": [
+   "People you sponsor",
+   "Deeper levels"
+  ],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "11px": 2,
+   "12px": 7,
+   "13px": 2,
+   "16px": 8,
+   "18px": 3,
+   "20px": 2
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/customers",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/customers",
+  "title": "Customers",
+  "lang": "en",
+  "h1": [
+   "Customers"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 4,
+   "13px": 1,
+   "16px": 3,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more",
+  "title": "More",
+  "lang": "en",
+  "h1": [
+   "More"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 12,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "16px": 7,
+   "20px": 11
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/payment-details",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/payment-details",
+  "title": "Payment details and tax profile",
+  "lang": "en",
+  "h1": [
+   "Payment details and tax profile"
+  ],
+  "h2": [
+   "Payout account",
+   "Tax profile"
+  ],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 9,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 5,
+   "14px": 1,
+   "16px": 8,
+   "18px": 2,
+   "20px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/notifications",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/notifications",
+  "title": "Notifications and profile",
+  "lang": "en",
+  "h1": [
+   "Notifications and profile"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "12px": 1,
+   "13px": 1,
+   "16px": 4,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/language",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/language",
+  "title": "Language",
+  "lang": "en",
+  "h1": [
+   "Language"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 10,
+  "under44": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "under24": [
+   "input[radio] \"portal-locale\" 20x20",
+   "input[radio] \"portal-locale\" 20x20"
+  ],
+  "fontSizes": {
+   "12px": 1,
+   "16px": 5,
+   "20px": 3
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/my-data",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/my-data",
+  "title": "My data",
+  "lang": "en",
+  "h1": [
+   "My data"
+  ],
+  "h2": [
+   "Make a request",
+   "Your requests"
+  ],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 12,
+  "under44": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "under24": [
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16",
+   "input[radio] \"privacy-type\" 16x16"
+  ],
+  "fontSizes": {
+   "12px": 5,
+   "13px": 4,
+   "16px": 4,
+   "18px": 2,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ },
+ {
+  "path": "/portal/more/tax-statements",
+  "vp": "d1440",
+  "status": 200,
+  "errors": [],
+  "url": "/portal/more/tax-statements",
+  "title": "Tax statements",
+  "lang": "en",
+  "h1": [
+   "Tax statements"
+  ],
+  "h2": [],
+  "overflowX": 0,
+  "height": 900,
+  "viewport": 900,
+  "headerH": 64,
+  "bottomNavH": null,
+  "mainPadBottom": "32px",
+  "targets": 7,
+  "under44": [],
+  "under24": [],
+  "fontSizes": {
+   "13px": 1,
+   "16px": 1,
+   "20px": 1,
+   "24px": 1
+  },
+  "axe": []
+ }
+]

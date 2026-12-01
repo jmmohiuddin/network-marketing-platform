@@ -141,7 +141,7 @@ describe('SC-13 Exports tab (FR-INT-003)', () => {
     expect(screen.queryByRole('tab', { name: /Exports/ })).toBeNull()
     navigation.search = ''
     renderAs(adminMe({ permissions: ['integration.manage', 'export.full'], roles: [{ ...DATA_ROLE, market_ids: ['m1'] }] }), <IntegrationsPage />, routes())
-    await screen.findAllByRole('tab', { name: /Public API keys/ })
+    await screen.findAllByRole('tab', { name: /API keys/ })
     expect(screen.queryByRole('tab', { name: /Exports/ })).toBeNull()
   })
 

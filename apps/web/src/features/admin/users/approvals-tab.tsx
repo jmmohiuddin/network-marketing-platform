@@ -176,7 +176,7 @@ export function ApprovalsTab({ requests, roles, markets, users, onChanged, listS
   const { pagination } = requests
   return (
     <>
-      <p className={`${NOTE} mb-space-sm`}>Grants of admin and approver roles take effect only after a second admin approves them.</p>
+      <p className={`${NOTE} mb-space-sm`}>Grants of admin and approver roles take effect only after a second admin approves them. Nobody decides a grant they asked for or a grant for themselves.</p>
       <ul className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
         {requests.rows.map((request) => {
           const blocked = readOnly ? null : selfApprovalReason(request, me.user.id)

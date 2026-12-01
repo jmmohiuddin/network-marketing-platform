@@ -2,7 +2,7 @@
 
 import { Banner } from '../../components/banner'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
-import { KpiCard } from '../../components/kpi-card'
+import { StatusLine } from '../../components/status-line'
 import { StatusBadge } from '../../components/status-badge'
 import { formatDateTime } from '../../lib/format'
 import { useResource } from '../../lib/use-resource'
@@ -55,11 +55,11 @@ export function HealthTab() {
       {health.error !== null && <LoadFailure error={health.error} onRetry={health.reload} section />}
       {view !== null && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md" data-testid="health-kpis">
-            <KpiCard label="Healthy" icon="cloud_done" value={count(sources, 'healthy')} detail="Sources within the lag you set" />
-            <KpiCard label="Behind" icon="schedule" value={count(sources, 'behind')} detail="No accepted event for longer than the behind lag" />
-            <KpiCard label="Failing" icon="sync_problem" value={count(sources, 'failing')} detail="Last event refused, held over 24 h, or past the failing lag" />
-            <KpiCard label="Held items" icon="pending" value={String(sources.reduce((total, source) => total + source.held, 0))} detail="Waiting in the exception queue" />
+          {/* The counts are one sentence, not four cards: what is wrong is what the line leads with. */}
+          <div data-testid="health-kpis">
+            <StatusLine tone={Number(count(sources, 'failing')) > 0 ? 'attention' : 'neutral'} icon="sync_problem">
+              <span className="font-semibold">Healthy</span> {count(sources, 'healthy')} · <span className="font-semibold">Behind</span> {count(sources, 'behind')} · <span className="font-semibold">Failing</span> {count(sources, 'failing')} · <span className="font-semibold">Held items</span> {sources.reduce((total, source) => total + source.held, 0)}
+            </StatusLine>
           </div>
           {view.thresholds === null
             ? (
@@ -73,7 +73,7 @@ export function HealthTab() {
       {health.error === null && (
         <DataTable
           caption="Sync health per source" columns={COLUMNS} rows={sources} rowKey={(source) => source.source} loading={health.loading}
-          empty={{ title: 'No source has sent anything yet. Connectors and API callers appear after their first event.' }}
+          empty={{ title: 'No source has sent anything yet', description: 'Storefront connectors and API callers appear here after their first event, with how current they are and what was refused.', icon: 'sync' }}
         />
       )}
     </section>

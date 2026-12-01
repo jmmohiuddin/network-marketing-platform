@@ -31,14 +31,14 @@ function settings(values: Record<string, unknown> = {}) {
 }
 
 const REQUEST: ChangeRequest = {
-  id: '0f000000-0000-4000-8000-000000000001', key: 'money.rounding_mode', value: 'half_even', effective_from: '2026-12-01T00:00:00.000Z',
+  id: '0f000000-0000-4000-8000-000000000001', key: 'money.rounding_mode', value: 'half_even', effective_from: '2099-01-01T00:00:00.000Z',
   reason: 'Align with the bank', base_version: 7, state: 'pending', requested_by: { id: ADMIN.user.id, display_name: 'Ada Admin' },
   requested_at: '2026-11-17T09:00:00.000Z', decided_by: null, decided_at: null, decision_reason: null, version: null,
   eligible_approvers: [FAY], no_eligible_approver: false,
 }
 
 const VERSION: VersionSummary = {
-  id: 'v8', version: 8, effective_from: '2026-12-01T00:00:00.000Z', reason: 'Align with the bank', created_at: '2026-11-17T10:00:00.000Z',
+  id: 'v8', version: 8, effective_from: '2099-01-01T00:00:00.000Z', reason: 'Align with the bank', created_at: '2026-11-17T10:00:00.000Z',
   created_by: { id: ADMIN.user.id, display_name: 'Ada Admin' }, approval: { approver: { id: FAY.user_id, display_name: 'Fay Finance' }, decided_at: '2026-11-17T10:00:00.000Z' },
   superseded_by_version: null, changed: [{ key: 'money.rounding_mode' }],
 }
@@ -56,7 +56,7 @@ describe('money policies', () => {
   it('states the platform rounding rule and shows the clawback default as retired', async () => {
     renderAs(ADMIN, <SettingsPage />, routes([]))
     const rounding = (await screen.findByRole('heading', { name: 'Rounding mode' })).closest('li')!
-    expect(within(rounding).getByText('Platform rule')).toBeTruthy()
+    expect(within(rounding).getByText('Platform default')).toBeTruthy()
     expect(within(rounding).getByText(/platform rule BR-MNY-02 applies, rounding half up/)).toBeTruthy()
     const clawback = screen.getByRole('heading', { name: 'Clawback default' }).closest('li')!
     expect(within(clawback).getAllByText('Retired: set per bonus on the plan version.').length).toBeGreaterThan(0)
@@ -70,16 +70,28 @@ describe('money policies', () => {
       'PUT /v1/settings/money.rounding_mode': () => json(202, { data: { change_request: REQUEST }, meta: { latest_version: 7 } }),
     })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
+    // The header action asks which setting; nothing is preselected, and every changeable setting is offered.
     await user.click(await screen.findByTestId('primary-action'))
-    const dialog = screen.getByRole('dialog', { name: 'Save new version with effective date' })
+    const chooser = screen.getByRole('dialog', { name: 'Change a setting' })
+    const choice = within(chooser).getByLabelText('Setting') as HTMLSelectElement
+    expect(choice.value).toBe('')
+    const offered = Array.from(choice.options).map((option) => option.textContent)
+    expect(offered).toEqual(expect.arrayContaining(['Rounding mode', 'Plan notice period']))
+    expect(offered).not.toContain('Clawback default')
+    await user.click(within(chooser).getByRole('button', { name: 'Continue' }))
+    expect(within(chooser).getByRole('alert').textContent).toContain('Choose the setting to change.')
+    await user.selectOptions(choice, 'money.rounding_mode')
+    await user.click(within(chooser).getByRole('button', { name: 'Continue' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Change rounding mode' })
+    expect(within(dialog).getByText(/Now: not set/)).toBeTruthy()
     expect(within(dialog).getByText('Needs Finance approval')).toBeTruthy()
     await user.selectOptions(within(dialog).getByLabelText('Rounding mode'), 'half_even')
-    await user.type(within(dialog).getByLabelText('Effective from'), '2026-12-01T00:00')
+    await user.type(within(dialog).getByLabelText('Effective from'), '2099-01-01T00:00')
     await user.type(within(dialog).getByLabelText('Reason for the change'), 'Align with the bank')
     await user.click(within(dialog).getByRole('button', { name: 'Send for approval' }))
     expect(await screen.findByText('Rounding mode change sent. Waiting for Finance approval.')).toBeTruthy()
     const [, init] = callsTo(fetchMock, 'PUT', '/v1/settings/money.rounding_mode')[0]!
-    expect(bodyOf(init)).toEqual({ value: 'half_even', reason: 'Align with the bank', effective_from: new Date('2026-12-01T00:00').toISOString() })
+    expect(bodyOf(init)).toEqual({ value: 'half_even', reason: 'Align with the bank', effective_from: new Date('2099-01-01T00:00').toISOString() })
     expect(headerOf(init, 'If-Match')).toBe('"7"')
     expect(callsTo(fetchMock, 'GET', '/v1/setting-change-requests').length).toBeGreaterThan(1)
   })
@@ -236,7 +248,7 @@ describe('plan notice period (BUG-134)', () => {
     })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Change plan notice period' }))
-    const dialog = screen.getByRole('dialog', { name: 'Save new version with effective date' })
+    const dialog = screen.getByRole('dialog', { name: 'Change plan notice period' })
     expect(within(dialog).getByLabelText('Days of notice')).toBeTruthy()
     await user.click(within(dialog).getByLabelText('Clear (no notice period)'))
     expect(within(dialog).queryByLabelText('Days of notice')).toBeNull()

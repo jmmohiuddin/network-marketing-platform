@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../../test/dom'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiProvider } from '../../components/api-provider'
 import { ToastProvider } from '../../components/toast'
@@ -10,6 +11,8 @@ import NotFound from '../../app/not-found'
 import { DisputePage } from './dispute'
 import { EarningsPage } from './earnings'
 import { PortalHome } from './home'
+import { PortalError } from './route-error'
+import { PortalLoading } from './route-loading'
 import { CATALOGUES } from './i18n'
 import { backPath, PortalShell } from './shell'
 import { StatementPage } from './statement'
@@ -33,6 +36,7 @@ const EXPLANATION = {
   text: ['A percentage of the volume of each level of your team, at the rate of that level.', 'Rule: Unilevel bonus.'],
 }
 const NO_BANK = { current: null, pending_review: null, history: [], owed: [] }
+const BANK_READY = { current: { masked: 'DE•• 3000', scheme: 'iban', created_via: 'self', created_at: '2026-01-02T10:00:00.000Z', cooling_off_until: '2026-01-05T10:00:00.000Z' }, pending_review: null, history: [], owed: [] }
 const NBSP = ' '
 
 describe('portal shell', () => {
@@ -72,6 +76,44 @@ describe('portal shell', () => {
     const bar = screen.getAllByRole('navigation', { name: 'Portal sections' })[1]!
     expect(within(bar).getByRole('link', { name: /More/ }).getAttribute('aria-current')).toBe('page')
     expect(within(bar).getByRole('link', { name: /Home/ }).getAttribute('aria-current')).toBeNull()
+  })
+})
+
+describe('portal shell header and focus', () => {
+  const shell = (children: ReactNode, locale: 'en' | 'de' = 'en') => (
+    <ToastProvider><ApiProvider><PortalShell me={portalMe({ locale })} locale={locale} catalogue={CATALOGUES[locale]} unread={0}>{children}</PortalShell></ApiProvider></ToastProvider>
+  )
+
+  it('names the company on a top-level page and the section next to Back below one', () => {
+    nav.pathname = '/portal/earnings'
+    const view = render(shell(<h1>Earnings</h1>))
+    const header = screen.getByTestId('app-header')
+    expect(within(header).getByText('Acme Ltd')).toBeTruthy()
+    expect(within(header).queryByRole('link', { name: 'Back' })).toBeNull()
+    nav.pathname = `/portal/earnings/${RUN}`
+    view.rerender(shell(<h1>Statement</h1>))
+    expect(within(header).getByRole('link', { name: 'Back' }).getAttribute('href')).toBe('/portal/earnings')
+    expect(within(header).queryByText('Acme Ltd')).toBeNull()
+    expect(within(header).getAllByText('Earnings').length).toBeGreaterThan(0)
+  })
+
+  it('leaves focus alone on the first load, moves it to the new page’s heading on a route change, and not when a line explanation opens or closes', () => {
+    nav.pathname = '/portal/earnings'
+    const view = render(shell(<h1>Earnings</h1>))
+    expect(document.activeElement).toBe(document.body)
+    nav.pathname = '/portal/rank'
+    view.rerender(shell(<h1>Rank</h1>))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Rank' }))
+    nav.pathname = `/portal/earnings/${RUN}`
+    view.rerender(shell(<><h1>Statement</h1><a href="/line">line</a></>))
+    const opener = screen.getByRole('link', { name: 'line' })
+    opener.focus()
+    nav.pathname = `/portal/earnings/${RUN}/lines/${LINE}`
+    view.rerender(shell(<><h1>Statement</h1><a href="/line">line</a></>))
+    expect(document.activeElement).toBe(opener)
+    nav.pathname = `/portal/earnings/${RUN}`
+    view.rerender(shell(<><h1>Statement</h1><a href="/line">line</a></>))
+    expect(document.activeElement).toBe(opener)
   })
 })
 
@@ -121,27 +163,75 @@ describe('SC-37 home (server-rendered)', () => {
       'GET /v1/me/notifications': () => page([{ id: 'n1', template: 'dispute.updated', topic: 'dispute', mandatory: false, params: { case_id: CASE, outcome: 'upheld' }, created_at: until, read_at: null }]),
     }))
     expect(screen.getByText('€23.00')).toBeTruthy()
-    expect(screen.getByText('Paid')).toBeTruthy()
+    // One payout line: where the money is, with the day it settled and the account; never an estimated date.
+    expect(screen.getByText('Paid on Sep 5, 2026 to account DE•• 3000')).toBeTruthy()
     expect(screen.getByText('Paid as Silver')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open statement' }).getAttribute('href')).toBe(`/portal/earnings/${RUN}`)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Welcome back, Dana Example')
+    expect(screen.getByRole('link', { name: 'View statement' }).getAttribute('href')).toBe(`/portal/earnings/${RUN}`)
+    expect(screen.getByRole('heading', { name: 'Needs your attention' })).toBeTruthy()
     expect(screen.getByText('New bank details in their waiting period')).toBeTruthy()
     expect(screen.getByText('Your dispute was upheld.')).toBeTruthy()
     expect(screen.getByRole('link', { name: /Customers/ }).getAttribute('href')).toBe('/portal/customers')
   })
 
-  it('shows at most seven notices with a link to the inbox, and the paid-as rank of the position named in the strip', async () => {
+  it('shows at most three rows needing attention with a link to the inbox, and the paid-as rank of the position named first', async () => {
     const notices = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, template: 'dispute.updated', topic: 'dispute', mandatory: false, params: { case_id: CASE, outcome: 'upheld' }, created_at: '2026-09-02T08:00:00.000Z', read_at: null }))
     const other = { position_id: 'other', position_ref: 'DE-A-2', paid_as: [{ ladder: 'main', rank: 'Gold' }], bonuses: [], total_minor: '0' }
     await renderServer(() => PortalHome(), serverRoutes({
       'GET /v1/me/statements': () => page([SUMMARY]),
       [`GET /v1/me/statements/${RUN}`]: () => ok(statement({ positions: [other, { ...statement().positions[0]!, position_id: POSITION }] })),
-      'GET /v1/me/bank-details': () => ok(NO_BANK),
+      'GET /v1/me/bank-details': () => ok(BANK_READY),
       'GET /v1/me/notifications': () => page(notices),
     }))
     expect(screen.getByText('Paid as Silver')).toBeTruthy()
     expect(screen.queryByText('Paid as Gold')).toBeNull()
-    expect(screen.getAllByText('Your dispute was upheld.')).toHaveLength(7)
+    expect(screen.getAllByText('Your dispute was upheld.')).toHaveLength(3)
     expect(screen.getByRole('link', { name: /See all in your inbox/ }).getAttribute('href')).toBe('/portal/more/notifications')
+  })
+
+  const attention = async (blockers: readonly { reason: string; until?: string }[], bank: unknown = BANK_READY, notices: readonly unknown[] = [], net = '2300') => {
+    await renderServer(() => PortalHome(), serverRoutes({
+      'GET /v1/me/statements': () => page([{ ...SUMMARY, net_minor: net, payout_state: 'none' }]),
+      [`GET /v1/me/statements/${RUN}`]: () => ok(statement({ payout: { instructions: [], blockers: [...blockers] }, summary: { gross_minor: net, adjustment_minor: '0', clawback_minor: '0', withheld_minor: '0', withholding: null, net_minor: net } })),
+      'GET /v1/me/bank-details': () => ok(bank),
+      'GET /v1/me/notifications': () => page(notices),
+    }))
+    return screen.queryByRole('heading', { name: 'Needs your attention' })?.closest('section') ?? null
+  }
+
+  it('says the payout is paused and what the member can do about each blocker, without anyone to contact', async () => {
+    const future = new Date(Date.now() + 72 * 3600_000).toISOString()
+    const waiting = { ...BANK_READY, current: { ...BANK_READY.current, cooling_off_until: future } }
+    const section = await attention([{ reason: 'tax_profile_missing' }, { reason: 'returned_payment_open' }, { reason: 'hold' }, { reason: 'bank_detail_cooling_off', until: future }], waiting)
+    expect(screen.getByText('Payout paused')).toBeTruthy()
+    expect(within(section!).getByRole('link', { name: /Add tax profile/ }).getAttribute('href')).toBe('/portal/more/payment-details')
+    expect(within(section!).getByRole('link', { name: /Review payment details/ }).getAttribute('href')).toBe('/portal/more/payment-details')
+    // A hold has no action in the portal: it says what is happening and links to the statement. Three rows at most, the fourth waits in the inbox.
+    expect(within(section!).getByText('A hold is in place on your payout. Your statement shows where the payout stands.')).toBeTruthy()
+    expect(within(section!).getByRole('link', { name: /Open statement/ }).getAttribute('href')).toBe(`/portal/earnings/${RUN}`)
+    expect(within(section!).getAllByRole('heading', { level: 3 })).toHaveLength(3)
+    expect(within(section!).queryByText('New bank details in their waiting period')).toBeNull()
+    expect(within(section!).getByRole('link', { name: /See all in your inbox/ })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/contact/i)
+  })
+
+  it('asks a member without bank details to add them, and says nothing about the bank when that read failed', async () => {
+    const section = await attention([], NO_BANK)
+    expect(within(section!).getByText('Add your bank details')).toBeTruthy()
+    expect(within(section!).getByRole('link', { name: /Add bank details/ }).getAttribute('href')).toBe('/portal/more/payment-details')
+    expect(await attention([], BANK_READY)).toBeNull()
+    await renderServer(() => PortalHome(), serverRoutes({
+      'GET /v1/me/statements': () => page([SUMMARY]), [`GET /v1/me/statements/${RUN}`]: () => ok(statement()),
+      'GET /v1/me/bank-details': () => apiError(503, 'SERVICE_UNAVAILABLE'), 'GET /v1/me/notifications': () => page([]),
+    }))
+    expect(screen.queryByText('Add your bank details')).toBeNull()
+  })
+
+  it('words a bank-details change notice without sending the member to anyone', async () => {
+    const changed = { id: 'n2', template: 'bank_detail.changed', topic: 'security', mandatory: true, params: { masked: 'DE•• 3000', previous_masked: 'DE•• 1111' }, created_at: '2026-09-02T08:00:00.000Z', read_at: null }
+    const section = await attention([], BANK_READY, [changed])
+    expect(within(section!).getByText(/If you did not ask for this, review your payment details now\./)).toBeTruthy()
+    expect(within(section!).getByRole('link', { name: /Open payment details/ }).getAttribute('href')).toBe('/portal/more/payment-details')
   })
 
   it('says there is no statement yet and hides closed modules for a terminated participant', async () => {
@@ -152,6 +242,8 @@ describe('SC-37 home (server-rendered)', () => {
       'GET /v1/me/notifications': () => page([]),
     }, { ...me, participant: { ...me.participant!, terminated: true } }))
     expect(screen.getByText('No statement yet')).toBeTruthy()
+    expect(screen.getByText(/Until then, check that your payment details are complete/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Check payment details' }).getAttribute('href')).toBe('/portal/more/payment-details')
     expect(screen.getByText('Your account is closed')).toBeTruthy()
     expect(screen.queryByRole('link', { name: /Rank/ })).toBeNull()
   })
@@ -176,12 +268,25 @@ describe('SC-18 earnings (server-rendered)', () => {
       'GET /v1/me/disputes': () => page([]),
     })
     await renderServer(() => EarningsPage({ query: {} }), fetchMock)
-    expect(screen.getAllByText('Net €23.00')).toHaveLength(7)
+    expect(screen.getAllByText('€23.00')).toHaveLength(7)
     expect(String(fetchMock.mock.calls.find(([url]) => String(url).includes('/v1/me/statements'))![0])).toContain('limit=7')
     expect(screen.getByRole('link', { name: 'Show more statements' }).getAttribute('href')).toBe('/portal/earnings?statements=14&disputes=7')
     await renderServer(() => EarningsPage({ query: { statements: '14' } }), fetchMock)
-    expect(screen.getAllByText('Net €23.00')).toHaveLength(8)
+    expect(screen.getAllByText('€23.00')).toHaveLength(8)
     expect(screen.queryByRole('link', { name: 'Show more statements' })).toBeNull()
+  })
+
+  it('puts disputes that still need an answer above the statements, with the amount and when the answer was due', async () => {
+    const open = { case_id: CASE, line_id: LINE, run_id: RUN, period: SUMMARY.period, amount_minor: '30000', state: 'under_review', opened_at: '2026-09-03T08:00:00.000Z', due_at: '2026-09-20T08:00:00.000Z', overdue: true, explanation: null }
+    const container = await renderServer(() => EarningsPage({ query: {} }), serverRoutes({ 'GET /v1/me/statements': () => page([SUMMARY]), 'GET /v1/me/disputes': () => page([open]) }))
+    const headings = [...container.querySelectorAll('h2')].map((heading) => heading.textContent)
+    expect(headings).toEqual(['Disputes in progress', 'Statements'])
+    expect(screen.getByText('Dispute under review')).toBeTruthy()
+    expect(screen.getByText('The company’s answer was due Sep 20, 2026')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /€300\.00/ }).getAttribute('href')).toBe(`/portal/earnings/${RUN}/lines/${LINE}`)
+    // A statement row is one link named by its period, amount and payout state.
+    expect(screen.getByRole('link', { name: /Aug 1, 2026 – Sep 1, 2026, €23\.00, Paid/ }).getAttribute('href')).toBe(`/portal/earnings/${RUN}`)
+    expect(document.getElementById('disputes')).toBeTruthy()
   })
 
   it('shows disputes with their state and the company explanation', async () => {
@@ -189,10 +294,12 @@ describe('SC-18 earnings (server-rendered)', () => {
       'GET /v1/me/statements': () => page([SUMMARY]),
       'GET /v1/me/disputes': () => page([{ case_id: CASE, line_id: LINE, run_id: RUN, period: SUMMARY.period, amount_minor: '2300', state: 'upheld', opened_at: '2026-09-03T08:00:00.000Z', due_at: null, overdue: false, explanation: 'Volume added.' }]),
     }))
+    // A decided dispute waits under "Earlier disputes" (a native <details>, so it needs no script); the whole row opens its line.
+    expect(screen.getByText('Earlier disputes (1)')).toBeTruthy()
     expect(screen.getByText('Dispute upheld')).toBeTruthy()
     expect(screen.getByText('Volume added.')).toBeTruthy()
     expect(document.getElementById('disputes')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Open the line/ }).getAttribute('href')).toBe(`/portal/earnings/${RUN}/lines/${LINE}`)
+    expect(screen.getByRole('link', { name: /Dispute upheld/, hidden: true }).getAttribute('href')).toBe(`/portal/earnings/${RUN}/lines/${LINE}`)
   })
 })
 
@@ -209,7 +316,7 @@ describe('SC-18 statement (server-rendered, T-BM-35)', () => {
     await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(refund), 'GET /v1/me/disputes': () => page([]) }))
     expect(screen.getByText('Carried to the amount you owe')).toBeTruthy()
     expect(screen.getByText('+€10.00')).toBeTruthy()
-    expect(screen.getByText('Withheld')).toBeTruthy()
+    expect(screen.getByText('Tax withheld')).toBeTruthy()
     expect(screen.getByText('Refund of an earlier period')).toBeTruthy()
     expect(screen.getByText(/Your new bank details can be used after/)).toBeTruthy()
     expect(screen.getByRole('link', { name: /How calculated: Retail/ }).getAttribute('href')).toBe(`/portal/earnings/${RUN}/lines/${LINE}`)
@@ -233,11 +340,67 @@ describe('SC-18 statement (server-rendered, T-BM-35)', () => {
     expect(withholding.textContent).not.toContain('%')
     expect(withholding.textContent).toContain('Keine Steuerabzugspflicht')
     expect(within(withholding).getByText('0,00 €')).toBeTruthy()
-    expect(screen.getByText(/Ausgezahlt · 05\.09\.2026/)).toBeTruthy()
-    expect(screen.getByText(/02\.09\.2026, 10:00/)).toBeTruthy()
+    expect(screen.getByText('Ausgezahlt am 05.09.2026 auf Konto DE•• 3000')).toBeTruthy()
+    expect(screen.getByText(/Endgültige Zahlen vom 02\.09\.2026/)).toBeTruthy()
     const csv = screen.getByRole('link', { name: 'CSV herunterladen' })
     expect([csv.getAttribute('href'), csv.getAttribute('download')]).toEqual([`/v1/me/statements/${RUN}/download`, 'statement-2026-08-01.csv'])
     expect(screen.getByRole('link', { name: /So berechnet: Unilevel/ })).toBeTruthy()
+  })
+
+  it('shows the net once as the large figure, the sum below it, and every line as a whole-row link to its explanation', async () => {
+    await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(statement()), 'GET /v1/me/disputes': () => page([]) }))
+    expect(screen.getAllByText('Net amount')).toHaveLength(1)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Statement Aug 1, 2026 – Sep 1, 2026')
+    expect(screen.getByText('Final figures from Sep 2, 2026 · DE-A-1')).toBeTruthy()
+    expect(within(screen.getByTestId('reconciliation')).queryByText('Net amount')).toBeNull()
+    expect(screen.getByText('Tap an amount to see how it was calculated.')).toBeTruthy()
+    const line = screen.getByRole('link', { name: 'How calculated: Unilevel, €23.00' })
+    expect(line.getAttribute('href')).toBe(`/portal/earnings/${RUN}/lines/${LINE}`)
+    // The amount sits inside the link: the whole row is the target, there is no second "How calculated" link.
+    expect(line.textContent).toContain('€23.00')
+    expect(screen.queryByText('How calculated')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Download CSV' })).toBeTruthy()
+  })
+
+  it('says one sentence for a statement of zeros and leaves the sum out', async () => {
+    const zero = statement({
+      positions: [], person_total_minor: '0',
+      summary: { gross_minor: '0', adjustment_minor: '0', clawback_minor: '0', withheld_minor: '0', withholding: null, net_minor: '0' },
+      payout: { instructions: [], blockers: [] },
+    })
+    await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(zero), 'GET /v1/me/disputes': () => page([]) }))
+    expect(screen.getByText('No earnings in this period.')).toBeTruthy()
+    expect(screen.getByText('No payout due')).toBeTruthy()
+    expect(screen.queryByTestId('reconciliation')).toBeNull()
+  })
+
+  it('lists several payouts with their amounts, and each blocker with the one thing the member can do', async () => {
+    const instruction = { amount_minor: '1000', state: 'settled', terminal_at: '2026-09-05T10:00:00.000Z', masked: 'DE•• 3000' }
+    const several = statement({ summary: { gross_minor: '2300', adjustment_minor: '0', clawback_minor: '0', withheld_minor: '0', withholding: null, net_minor: '2300' },
+      payout: { instructions: [instruction, { ...instruction, amount_minor: '1300', state: 'instructed', terminal_at: null }], blockers: [{ reason: 'tax_profile_missing' }, { reason: 'hold' }] } })
+    await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(several), 'GET /v1/me/disputes': () => page([]) }))
+    expect(screen.getByText('Several payouts. Your statement shows each one.')).toBeTruthy()
+    expect(screen.getByText('€10.00 to DE•• 3000')).toBeTruthy()
+    expect(screen.getByText('€13.00 to DE•• 3000')).toBeTruthy()
+    expect(screen.getByText('Your tax profile is missing.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Add tax profile/ }).getAttribute('href')).toBe('/portal/more/payment-details')
+    // A hold has no action the member can take here.
+    expect(screen.getByText('A payout hold is in place.')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /hold/i })).toBeNull()
+  })
+
+  it('returns focus to the line that opened the explanation when the sheet closes', async () => {
+    vi.stubGlobal('fetch', serverRoutes({
+      [`GET /v1/me/statements/${RUN}`]: () => ok(statement()), 'GET /v1/me/disputes': () => page([]),
+      [`GET /v1/me/statement-lines/${LINE}/explanation`]: () => ok(EXPLANATION),
+    }))
+    const open = await StatementPage({ runId: RUN, lineId: LINE })
+    const closed = await StatementPage({ runId: RUN })
+    const view = render(<ToastProvider><ApiProvider>{open}</ApiProvider></ToastProvider>)
+    await screen.findByRole('dialog', { name: 'Line explanation' })
+    // The same elements stay when the explanation goes: the link is still there to take focus back.
+    view.rerender(<ToastProvider><ApiProvider>{closed}</ApiProvider></ToastProvider>)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: 'How calculated: Unilevel, €23.00' })))
   })
 
   it('names the withholding rate and why it applies', async () => {
@@ -245,7 +408,7 @@ describe('SC-18 statement (server-rendered, T-BM-35)', () => {
       summary: { gross_minor: '10000', adjustment_minor: '0', clawback_minor: '0', withheld_minor: '200', withholding: { rule_id: 'r', rate, rate_basis: basis }, net_minor: '9800' },
     })
     await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(withholding('0.020000', 'rate')), 'GET /v1/me/disputes': () => page([]) }))
-    expect(screen.getByTestId('withholding').textContent).toBe(`Withholding (2${NBSP}%)-€2.00`)
+    expect(screen.getByTestId('withholding').textContent).toBe(`Tax withheld (2${NBSP}%)-€2.00`)
     await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(withholding('0.200000', 'missing_id_rate')), 'GET /v1/me/disputes': () => page([]) }))
     expect(screen.getByTestId('withholding').textContent).toContain('No tax id: higher rate')
     await renderServer(() => StatementPage({ runId: RUN }), serverRoutes({ [`GET /v1/me/statements/${RUN}`]: () => ok(withholding('0.000000', 'below_threshold')), 'GET /v1/me/disputes': () => page([]) }))
@@ -262,7 +425,7 @@ describe('SC-18 statement (server-rendered, T-BM-35)', () => {
     expect(within(panel).getByText('Level 1')).toBeTruthy()
     expect(within(panel).getByText('A percentage of the volume of each level of your team, at the rate of that level.')).toBeTruthy()
     expect(within(panel).getByText('3 sources · base 460.00 volume · rate 5 %')).toBeTruthy()
-    expect(within(panel).getByText('Rounded half up: 23.004 to 23.00.')).toBeTruthy()
+    expect(within(panel).getByText('Rounded to the currency’s smallest unit: 23.004 to 23.00.')).toBeTruthy()
     // BUG-138: the source contribution in the currency's style, like the line amount above it.
     expect(within(panel).getAllByText('€23.00')).toHaveLength(2)
     expect(panel.textContent).not.toContain('EUR')
@@ -343,6 +506,21 @@ describe('dispute this line', () => {
     expect(headerOf(init, 'Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
   })
 
+  it('puts focus in the empty message field, and on the confirmation once the dispute is sent', async () => {
+    const fetchMock = routes(() => ok({ case_id: CASE, state: 'opened', due_at: '2026-09-13T08:00:00.000Z' }, 201))
+    renderPortal(<DisputePage runId={RUN} lineId={LINE} />, fetchMock)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send dispute' }))
+    expect(document.activeElement).toBe(screen.getByLabelText('What is wrong with this line?'))
+    expect(screen.getByText('Say what you think is wrong with this line.')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('What is wrong with this line?'), { target: { value: 'Volume missing' } })
+    expect(screen.getByText('14 / 2,000')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Send dispute' }))
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Dispute opened' })
+    await waitFor(() => expect(document.activeElement).toBe(heading))
+    expect(screen.getByText(/The company answers by Sep 13, 2026\./)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to the statement' }).getAttribute('href')).toBe(`/portal/earnings/${RUN}`)
+  })
+
   it('explains a closed dispute window and an open dispute by code, never the API message', async () => {
     renderPortal(<DisputePage runId={RUN} lineId={LINE} />, routes(() => apiError(422, 'DISPUTE_WINDOW_CLOSED', 'closed', { closed_at: '2026-10-01T00:00:00.000Z' })))
     fireEvent.change(await screen.findByLabelText('What is wrong with this line?'), { target: { value: 'x' } })
@@ -354,8 +532,29 @@ describe('dispute this line', () => {
     renderPortal(<DisputePage runId={RUN} lineId={LINE} />, routes(() => apiError(409, 'DISPUTE_OPEN', 'API words')), portalMe({ locale: 'de' }))
     expect(await screen.findByText('23,00 €')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Was ist an dieser Zeile falsch?'), { target: { value: 'x' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Reklamation senden' }))
-    expect(await screen.findByText(/Zu dieser Zeile läuft bereits eine Reklamation/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Beanstandung senden' }))
+    expect(await screen.findByText(/Zu dieser Zeile läuft bereits eine Beanstandung/)).toBeTruthy()
     expect(screen.queryByText('API words')).toBeNull()
+  })
+})
+
+describe('route states (loading.tsx and error.tsx of the portal)', () => {
+  it('shows a quiet loading status in the member’s language while a page loads', () => {
+    renderPortal(<PortalLoading />, fetchByRoute({}))
+    expect(screen.getByText('Loading your page').closest('[role="status"]')?.getAttribute('aria-busy')).toBe('true')
+    renderPortal(<PortalLoading />, fetchByRoute({}), portalMe({ locale: 'de' }))
+    expect(screen.getByText('Ihre Seite wird geladen')).toBeTruthy()
+  })
+
+  it('shows a render error inside the shell with its reference and Try again, never the error’s own words', () => {
+    const reset = vi.fn()
+    const error = Object.assign(new Error('secret stack words'), { digest: 'abc123' })
+    renderPortal(<PortalError error={error} reset={reset} />, fetchByRoute({}))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'This page could not be loaded' })).toBeTruthy()
+    expect(screen.getByText('Something went wrong. Try again later. Reference: abc123')).toBeTruthy()
+    expect(screen.queryByText(/secret stack words/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(reset).toHaveBeenCalledTimes(1)
   })
 })

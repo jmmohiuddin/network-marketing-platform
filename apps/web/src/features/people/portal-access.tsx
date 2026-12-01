@@ -136,13 +136,16 @@ export function PortalAccess({ participantId, erased }: { readonly participantId
       {account.error !== null && <LoadFailure error={account.error} onRetry={account.reload} section />}
       {account.error === null && data === null && <LoadingState label="Loading portal access" />}
       {problem !== null && <Banner tone="danger">{problem}</Banner>}
+      {/* No account yet: the state is the whole story, so the four empty rows (email, sent, last sign-in, authenticator) stay out. */}
       {data !== null && (
         <Facts items={[
           { label: 'State', value: <StatusBadge state={STATE_BADGES[data.state]} label={STATE_LABELS[data.state]} /> },
-          { label: 'Sign-in email', value: <span className={MONO}>{data.email_masked ?? '—'}</span> },
-          { label: 'Invitation sent', value: <span className={MONO}>{data.invited_at !== null ? formatDateTime(data.invited_at) : sending(data) ? 'Being sent' : '—'}</span> },
-          { label: 'Last sign-in', value: <span className={MONO}>{data.last_sign_in_at === null ? 'Never' : formatDateTime(data.last_sign_in_at)}</span> },
-          { label: 'Authenticator app', value: data.mfa_enrolled ? 'Set up' : 'Not set up' },
+          ...(data.state === 'none' ? [] : [
+            { label: 'Sign-in email', value: <span className={MONO}>{data.email_masked ?? '—'}</span> },
+            { label: 'Invitation sent', value: <span className={MONO}>{data.invited_at !== null ? formatDateTime(data.invited_at) : sending(data) ? 'Being sent' : '—'}</span> },
+            { label: 'Last sign-in', value: <span className={MONO}>{data.last_sign_in_at === null ? 'Never' : formatDateTime(data.last_sign_in_at)}</span> },
+            { label: 'Authenticator app', value: data.mfa_enrolled ? 'Set up' : 'Not set up' },
+          ]),
         ]} />
       )}
       {data?.state === 'none' && <p className="font-caption text-caption text-secondary">The invitation goes to the member’s contact email; accepting it sets the portal password.</p>}
