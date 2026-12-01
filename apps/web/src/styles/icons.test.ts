@@ -33,3 +33,11 @@ describe('icon font subset', () => {
     expect(statSync(join(__dirname, 'material-symbols-subset.woff2')).size).toBeLessThan(400 * 1024)
   })
 })
+
+describe('icon class cascade', () => {
+  it('loads the icon font css before the Tailwind utilities, so text-[13px] on an icon beats the 24 px default', () => {
+    const layout = readFileSync(join(SRC, 'app', 'layout.tsx'), 'utf8')
+    expect(layout.indexOf("styles/material-symbols.css")).toBeGreaterThan(-1)
+    expect(layout.indexOf("styles/material-symbols.css")).toBeLessThan(layout.indexOf("styles/globals.css"))
+  })
+})

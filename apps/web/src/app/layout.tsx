@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from 'next'
 import { connection } from 'next/server'
 import type { ReactNode } from 'react'
+import '../styles/material-symbols.css'
 import { ApiProvider } from '../components/api-provider'
 import { ToastProvider } from '../components/toast'
 import { stepUpWords } from '../features/portal/format'
 import { translator } from '../features/portal/i18n'
 import { documentLang } from '../features/portal/i18n/server'
 import '../styles/globals.css'
-import '../styles/material-symbols.css'
 import { inter, jetbrainsMono } from './fonts'
 
 export const metadata: Metadata = {
