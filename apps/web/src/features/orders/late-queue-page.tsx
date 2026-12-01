@@ -8,10 +8,11 @@ import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { DataTable } from '../../components/data-table'
 import { Select } from '../../components/form-field'
-import { Icon } from '../../components/icon'
-import { KpiCard } from '../../components/kpi-card'
+import { InspectorLayout, InspectorPanel } from '../../components/inspector-panel'
 import { PageHeader } from '../../components/page-header'
+import { SegmentedControl } from '../../components/segmented-control'
 import { StatusBadge } from '../../components/status-badge'
+import { StatusLine } from '../../components/status-line'
 import { LoadingState, NotAvailable } from '../../components/states'
 import { useToast } from '../../components/toast'
 import { formatDateTime } from '../../lib/format'
@@ -203,7 +204,6 @@ function ConsumedBy({ item }: { readonly item: LateItem }) {
 }
 
 interface DiagnosticProps {
-  readonly item: LateItem | null
   readonly market: Market | undefined
   /** Pending item: decide it for restatement instead of an adjustment. */
   readonly onRestate: (() => void) | null
@@ -211,52 +211,43 @@ interface DiagnosticProps {
   readonly onRaiseCase: (() => void) | null
 }
 
-function Diagnostic({ item, market, onRestate, onRaiseCase }: DiagnosticProps) {
+/** The selected item's original period, effect and handling: the body of the inspector panel (docked from xl, a drawer below). */
+function Diagnostic({ item, market, onRestate, onRaiseCase }: DiagnosticProps & { readonly item: LateItem }) {
   return (
-    <section className="bg-surface-container-lowest rounded shadow-sm overflow-hidden" aria-labelledby="diagnostic-title" data-testid="diagnostic">
-      <div className="p-space-md bg-surface-container flex flex-wrap items-center justify-between gap-space-xs">
-        <h2 id="diagnostic-title" className="font-section-heading text-section-heading text-on-surface flex items-center gap-space-xs"><Icon name="analytics" size={20} className="text-primary" />Item diagnostic</h2>
-        {item !== null && <span className={`${MONO} px-2 py-0.5 rounded bg-surface-container-highest text-primary font-semibold break-all`}>{item.order.source_order_id}</span>}
+    <div className="flex flex-col gap-space-md" data-testid="diagnostic">
+      <div className="flex flex-col gap-space-xs p-space-sm rounded bg-surface-container-low">
+        <span className="font-caption text-caption text-secondary uppercase font-semibold">Original period</span>
+        <Facts items={[
+          ['Period', originalPeriodText(item, market)],
+          ['Period state', <StatusBadge state={item.original_period.state} />],
+          ['Origin', item.origin_type === 'order' ? 'The order' : 'An order event'],
+          ['Queued', formatDateTime(item.created_at)],
+        ]} />
       </div>
-      <div className="p-space-md flex flex-col gap-space-md">
-        {item === null ? <p className="font-body-sm text-body-sm text-secondary">Choose Diagnose on an item to see its original period and estimated effect.</p> : (
-          <>
-            <div className="flex flex-col gap-space-xs p-space-sm rounded bg-surface-container-low">
-              <span className="font-caption text-caption text-secondary uppercase font-semibold">Original period</span>
-              <Facts items={[
-                ['Period', originalPeriodText(item, market)],
-                ['Period state', <StatusBadge state={item.original_period.state} />],
-                ['Origin', item.origin_type === 'order' ? 'The order' : 'An order event'],
-                ['Queued', formatDateTime(item.created_at)],
-              ]} />
-            </div>
-            <div className="flex flex-col gap-space-xs p-space-sm rounded bg-surface-container-low">
-              <span className="font-caption text-caption text-secondary uppercase font-semibold">Effect estimate</span>
-              <Facts items={[
-                ['Amount', amountText(item.effect_estimate.amount_minor, market)],
-                ['Volume', volumesText(item.effect_estimate.volumes, market?.minor_unit)],
-                ['Attributed to', item.effect_estimate.attributed_position_id === null ? 'Not attributed' : <PositionLink id={item.effect_estimate.attributed_position_id} />],
-              ]} />
-            </div>
-            <div className="flex flex-col gap-space-xs">
-              <Facts items={[
-                ['Handling', HANDLING_LABELS[item.handling]],
-                ['State', item.state === 'consumed' ? <ConsumedBy item={item} /> : LATE_STATE_LABELS[item.state]],
-                ...(item.decided_at === null ? [] : [['Decided', formatDateTime(item.decided_at)] as const]),
-                ...(item.decision_reason === null ? [] : [['Reason', item.decision_reason] as const]),
-              ]} />
-              <Link className="font-caption text-caption text-primary hover:underline" href={`/orders/${item.order.id}`}>Open the order</Link>
-            </div>
-            {onRestate !== null && <Button icon="restart_alt" className="justify-center" onClick={onRestate}>Raise restatement instead</Button>}
-            {onRaiseCase !== null && <Button icon="history_edu" className="justify-center" onClick={onRaiseCase}>Raise restatement</Button>}
-          </>
-        )}
+      <div className="flex flex-col gap-space-xs p-space-sm rounded bg-surface-container-low">
+        <span className="font-caption text-caption text-secondary uppercase font-semibold">Effect estimate</span>
+        <Facts items={[
+          ['Amount', amountText(item.effect_estimate.amount_minor, market)],
+          ['Volume', volumesText(item.effect_estimate.volumes, market?.minor_unit)],
+          ['Attributed to', item.effect_estimate.attributed_position_id === null ? 'Not attributed' : <PositionLink id={item.effect_estimate.attributed_position_id} />],
+        ]} />
       </div>
-    </section>
+      <div className="flex flex-col gap-space-xs">
+        <Facts items={[
+          ['Handling', HANDLING_LABELS[item.handling]],
+          ['State', item.state === 'consumed' ? <ConsumedBy item={item} /> : LATE_STATE_LABELS[item.state]],
+          ...(item.decided_at === null ? [] : [['Decided', formatDateTime(item.decided_at)] as const]),
+          ...(item.decision_reason === null ? [] : [['Reason', item.decision_reason] as const]),
+        ]} />
+        <Link className="inline-flex items-center min-h-6 font-caption text-caption text-primary hover:underline" href={`/orders/${item.order.id}`}>Open the order</Link>
+      </div>
+      {onRestate !== null && <Button icon="restart_alt" className="justify-center" onClick={onRestate}>Raise restatement instead</Button>}
+      {onRaiseCase !== null && <Button icon="history_edu" className="justify-center" onClick={onRaiseCase}>Raise restatement</Button>}
+    </div>
   )
 }
 
-/** One state and market of the queue; mount it with them as key so paging restarts. meta.counts feeds the KPI cards. */
+/** One state and market of the queue; mount it with them as key so paging restarts. meta.counts feeds the status line. */
 function Queue({ state, marketId, markets }: { readonly state: LateState; readonly marketId: string; readonly markets: readonly Market[] }) {
   const { can, readOnly } = useSession()
   const pages = useCursorPages()
@@ -286,21 +277,36 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
   }
   const canDecide = !readOnly
   const canRequest = !readOnly && can('restatement.request')
-  // shortcut: meta.counts ignores the market filter (API lateCounts), so the cards say so; pass market_id there to filter them.
+  // shortcut: meta.counts ignores the market filter (API lateCounts), so the line says so; pass market_id there to filter them.
   const countScope = marketId === '' ? '' : ' (all markets in your scope)'
+  const pendingCount = counts?.pending
   return (
     <>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md" data-testid="kpis">
-        <KpiCard label="Pending late items" icon="schedule" value={counts?.pending === undefined ? null : String(counts.pending)} detail={`Credited in a committed period, not yet decided${countScope}`} />
-        <KpiCard label="Decided in 30 days" icon="task_alt" value={counts?.decided_30d === undefined ? null : String(counts.decided_30d)} detail={`Adjusted or raised for restatement${countScope}`} />
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
-        <div className="lg:col-span-8 flex flex-col gap-space-sm min-w-0">
+      {/* The counts of the two cards, as one sentence that is also the announced result of changing the filters. */}
+      {pendingCount !== undefined && counts?.decided_30d !== undefined && (
+        <StatusLine tone={pendingCount > 0 ? 'attention' : 'neutral'} icon={pendingCount > 0 ? 'schedule' : 'task_alt'}>
+          {pendingCount === 1 ? '1 late item waits for a decision' : `${pendingCount} late items wait for a decision`} · {counts.decided_30d} decided in the last 30 days{countScope}
+        </StatusLine>
+      )}
+      <p className="sr-only" role="status">{focused === null ? '' : `Diagnostic of order ${focused.order.source_order_id} opened`}</p>
+      <InspectorLayout
+        open={focused !== null}
+        inspector={(
+          <InspectorPanel open={focused !== null} onClose={() => setFocus(null)} title="Item diagnostic" icon="analytics"
+            description={focused === null ? undefined : <span className={`${MONO} break-all`}>{focused.order.source_order_id}</span>}>
+            {focused !== null && (
+              <Diagnostic item={focused} market={marketOf(focused)} onRestate={canDecide && focused.state === 'pending' ? () => setDialog('restate') : null}
+                onRaiseCase={canRequest && focused.handling === 'restatement' && focused.state !== 'pending' ? () => raiseCase(focused) : null} />
+            )}
+          </InspectorPanel>
+        )}
+      >
+        <div className="flex flex-col gap-space-sm min-w-0">
           {canDecide && state === 'pending' && (
             <div className="bg-surface-container-lowest rounded p-space-sm shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm" role="group" aria-label="Selection">
               <div className="flex items-center gap-space-sm">
                 <label className="flex items-center gap-space-xs px-2 py-1 rounded bg-surface-container-high font-data-mono-sm text-data-mono-sm font-semibold text-primary cursor-pointer">
-                  <input type="checkbox" className="w-4 h-4 accent-primary" aria-label="Select all pending items on this page" checked={pending.length > 0 && chosen.length === pending.length} disabled={pending.length === 0}
+                  <input type="checkbox" className="w-5 h-5 accent-primary" aria-label="Select all pending items on this page" checked={pending.length > 0 && chosen.length === pending.length} disabled={pending.length === 0}
                     onChange={(event) => setSelected(new Set(event.target.checked ? pending.map((row) => row.id) : []))} />
                   {chosen.length} / {pending.length} selected
                 </label>
@@ -317,7 +323,7 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
                 key: 'order', header: 'Order', cell: (row) => (
                   <div className="flex items-start gap-space-sm">
                     {canDecide && row.state === 'pending' && (
-                      <input type="checkbox" className="mt-0.5 w-4 h-4 accent-primary" aria-label={`Select order ${row.order.source_order_id}`} checked={selected.has(row.id)} onChange={(event) => toggle(row.id, event.target.checked)} />
+                      <input type="checkbox" className="mt-0.5 w-5 h-5 accent-primary" aria-label={`Select order ${row.order.source_order_id}`} checked={selected.has(row.id)} onChange={(event) => toggle(row.id, event.target.checked)} />
                     )}
                     <div className="flex flex-col min-w-0">
                       <Link className={`${MONO} font-semibold text-primary hover:underline break-all`} href={`/orders/${row.order.id}`}>{row.order.source_order_id}</Link>
@@ -330,7 +336,7 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
               { key: 'effect', header: 'Effect estimate', align: 'end', cell: (row) => <div className="flex flex-col items-end"><span className={`${MONO} font-semibold`}>{amountText(row.effect_estimate.amount_minor, marketOf(row))}</span><span className="font-caption text-caption text-secondary">{volumesText(row.effect_estimate.volumes, marketOf(row)?.minor_unit)}</span></div> },
               { key: 'handling', header: 'Handling', cell: (row) => HANDLING_LABELS[row.handling] },
               { key: 'state', header: 'State', cell: (row) => <span className="flex flex-col items-start gap-0.5"><StatusBadge state={row.state === 'pending' ? 'held' : 'closed'} label={LATE_STATE_LABELS[row.state]} /><ConsumedBy item={row} /></span> },
-              { key: 'diagnose', header: 'Diagnose', cell: (row) => <Button size="sm" icon="manage_search" aria-pressed={row.id === focus} aria-label={`Diagnose ${row.order.source_order_id}`} onClick={() => setFocus(row.id)}>Diagnose</Button> },
+              { key: 'diagnose', header: 'Diagnose', phone: 'footer', cell: (row) => <Button size="sm" icon="manage_search" aria-pressed={row.id === focus} aria-label={`Diagnose ${row.order.source_order_id}`} onClick={() => setFocus(row.id)}>Diagnose</Button> },
             ]}
             rows={list.rows}
             rowKey={(row) => row.id}
@@ -341,11 +347,7 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
             pagination={list.pagination}
           />
         </div>
-        <div className="lg:col-span-4 min-w-0">
-          <Diagnostic item={focused} market={focused === null ? undefined : marketOf(focused)} onRestate={canDecide && focused?.state === 'pending' ? () => setDialog('restate') : null}
-            onRaiseCase={canRequest && focused?.handling === 'restatement' && focused.state !== 'pending' ? () => raiseCase(focused) : null} />
-        </div>
-      </div>
+      </InspectorLayout>
       {dialog === 'accept' && <AcceptDialog ids={chosen} market={selectionMarket(chosenRows, marketOf)} onClose={() => setDialog(null)} onDone={decided} />}
       {dialog === 'restate' && focused !== null && <RestatementDialog item={focused} market={marketOf(focused)} onClose={() => setDialog(null)} onDone={() => {
         decided()
@@ -377,7 +379,7 @@ export function LateQueuePage() {
     <>
       <PageHeader title="Late transactions" summary="Orders and events credited in a period that is already committed. Committed periods are never edited: each item is adjusted in an open period or raised for restatement." />
       <div className="flex flex-wrap gap-space-sm items-end" role="group" aria-label="Filter late transactions">
-        <Select label="State" value={state} options={STATES} onChange={(event) => update('state', event.target.value)} />
+        <SegmentedControl label="State" options={STATES} value={state} onChange={(value) => update('state', value)} />
         <Select label="Market" value={marketId} options={[{ value: '', label: 'All markets' }, ...(markets.data ?? []).map((market) => ({ value: market.id, label: marketName(market) }))]} onChange={(event) => update('market_id', event.target.value)} />
       </div>
       <Queue key={`${state}|${marketId}`} state={state} marketId={marketId} markets={markets.data ?? []} />
