@@ -63,11 +63,16 @@ describe('SC-19 rank (server-rendered)', () => {
     expect(screen.getByText('What Silver requires')).toBeTruthy()
     expect(screen.getAllByText('Silver').length).toBeGreaterThan(0)
     expect(screen.getByText('Met')).toBeTruthy()
-    expect(screen.getByText('Not met')).toBeTruthy()
-    expect(screen.getByText('—')).toBeTruthy()
+    // "Not met" is a plain fact of this period, not a penalty: neutral text, no danger colour.
+    const notMet = screen.getByText('Not met this period')
+    expect(notMet.closest('span.text-error')).toBeNull()
+    expect(screen.getByText('Not measured here')).toBeTruthy()
     expect(screen.getByText('Measured 460.00 · required 200.00')).toBeTruthy()
     expect(screen.getByText('Not final')).toBeTruthy()
     expect(screen.getByText('Plan change scheduled')).toBeTruthy()
+    expect(screen.getByText('A new version of the compensation plan takes effect on Jan 1, 2027.')).toBeTruthy()
+    // The newest finalised period is named by its month.
+    expect(screen.getAllByText(/Aug 1, 2026 – Sep 1, 2026/).length).toBeGreaterThan(0)
   })
 
   it('switches between owned positions with links, reads the asked one and ignores a foreign id', async () => {
@@ -75,6 +80,7 @@ describe('SC-19 rank (server-rendered)', () => {
     const positions = [...me.participant!.positions, { id: CHILD, position_ref: 'DE-A-2', status: 'active', market_code: 'DE' }]
     const fetchMock = serverRoutes({ 'GET /v1/me/rank': () => ok(RANK) }, { ...me, participant: { ...me.participant!, positions } })
     await renderServer(() => RankPage({ query: { position_id: CHILD } }), fetchMock)
+    expect(screen.getByRole('navigation', { name: 'Position' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'DE-A-2' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'DE-A-1' }).getAttribute('href')).toBe(`/portal/rank?position_id=${POSITION}`)
     const rankUrls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/v1/me/rank'))
@@ -110,6 +116,17 @@ describe('SC-20 team', () => {
     expect(screen.getByRole('link', { name: 'Open Ben Example (DE-B-1)' }).getAttribute('href')).toBe(`/portal/team?position=${POSITION}&node=${CHILD}`)
   })
 
+  it('shows people as whole-row links, and keeps the visibility policy and the search one tap away in disclosures', async () => {
+    nav.params = new URLSearchParams()
+    const { container } = renderPortal(<TeamPage />, fetchByRoute({ 'GET /v1/me/team': () => page(TEAM) }))
+    await screen.findByText('Ben Example')
+    const row = screen.getByRole('link', { name: 'Open Ben Example (DE-B-1)' })
+    expect(row.textContent).toContain('DE-B-1 · Level 1 · enrolled Jan 2, 2026')
+    const summaries = [...container.querySelectorAll('details > summary')].map((summary) => summary.textContent?.replace('chevron_right', ''))
+    expect(summaries).toEqual(['Who can I see?', 'Search your team'])
+    expect(container.querySelector('details')?.hasAttribute('open')).toBe(false)
+  })
+
   it('needs two characters to search, then searches within the named levels', async () => {
     nav.params = new URLSearchParams()
     const fetchMock = fetchByRoute({ 'GET /v1/me/team': (query) => (query.has('q') ? ok({ viewer: TEAM.viewer, matches: [], policy: TEAM.policy }) : page(TEAM)) })
@@ -138,8 +155,19 @@ describe('SC-21 customers', () => {
     expect(screen.getByText('Repeat buyer')).toBeTruthy()
     expect(screen.getByText('No orders yet')).toBeTruthy()
     expect(screen.getByText('k•••@example.test')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Past' }))
+    // One line of meta per customer, no tiles; "Serviced by" only when the member has several positions.
+    expect(screen.getByText('Last order Aug 20, 2026 · 3 orders')).toBeTruthy()
+    expect(screen.queryByText(/Serviced by/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Repeat buyers' }).getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('radio', { name: 'Past' }))
     await waitFor(() => expect(callsTo(fetchMock, 'GET', '/v1/me/customers').at(-1)![0]).toContain('state=past'))
+  })
+
+  it('names the servicing position only when the member has several', async () => {
+    const me = portalMe()
+    const several = { ...me, participant: { ...me.participant!, positions: [...me.participant!.positions, { id: CHILD, position_ref: 'DE-A-2', status: 'active', market_code: 'DE' }] } }
+    renderPortal(<CustomersPage />, fetchByRoute({ 'GET /v1/me/customers': () => page(CUSTOMERS) }), several)
+    expect((await screen.findAllByText('Serviced by DE-C-1')).length).toBe(2)
   })
 
   it('shows a past servicing as reassigned on the detail page', async () => {

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ApiError } from '../../lib/api'
 import { Failure } from '../../features/portal/blocks'
 import { CATALOGUES, translator } from '../../features/portal/i18n'
+import { clientCatalogue } from '../../features/portal/i18n/client'
 import { portalSession, requestLocale, serverGet, settle } from '../../features/portal/i18n/server'
 import { PortalShell } from '../../features/portal/shell'
 
@@ -22,5 +23,5 @@ export default async function PortalLayout({ children }: { readonly children: Re
   const unread = await settle(serverGet<unknown>('/v1/me/notifications', { unread: 'true', limit: 1 }))
   const count = unread instanceof ApiError ? null : unread.meta.unread_count
   const { locale } = session.words
-  return <PortalShell me={session.me} locale={locale} catalogue={CATALOGUES[locale]} unread={typeof count === 'number' ? count : null}>{children}</PortalShell>
+  return <PortalShell me={session.me} locale={locale} catalogue={clientCatalogue(CATALOGUES[locale])} unread={typeof count === 'number' ? count : null}>{children}</PortalShell>
 }

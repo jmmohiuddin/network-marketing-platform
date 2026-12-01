@@ -1,18 +1,17 @@
+import Link from 'next/link'
 import { Banner } from '../../components/banner'
 import { LinkButton } from '../../components/button'
-import { EmptyState } from '../../components/states'
-import { StatusBadge } from '../../components/status-badge'
 import { ApiError } from '../../lib/api'
-import { CAPTION, CARD, ClosedNotice, Failure, MONO, MoreLink, PAGE_TITLE, Section, SHOW_FIRST, TILE } from './blocks'
+import { CAPTION, ClosedNotice, Failure, Group, LIST, MoreLink, PAGE_TITLE, PortalEmpty, ROW, SECTION_TITLE, SHOW_FIRST, StatusText } from './blocks'
 import { keyLabel, paidAsText, rankText, requirementText, type L10n } from './format'
 import { portalSession, serverList, settle, shownCount } from './i18n/server'
 import type { PortalProfile, RankPeriod, RankRequirement, RankStatus } from './types'
 
 // SC-19 rank status, server-rendered (FR-DIST-003, D-B5-09, D-BM-12): paid-as rank and titles per committed period of
-// one own position, what the current rank requires (measured value against the requirement, met / not met / —, texts in
-// the effective locale from the API), one "Not final" row for a calculated open period, and a scheduled plan change.
-// The position switch and "Show more" are links (both work without scripts). Never money, streaks, next
-// ranks or named legs.
+// one own position, what the current rank requires (measured value against the requirement, met / not met / not
+// measured, texts in the effective locale from the API), one "Not final" row for a calculated open period, and a
+// scheduled plan change. The position switch and "Show more" are links (both work without scripts). Never money,
+// streaks, next ranks, progress or gaps, or named legs. "Not met" is a plain fact of this period, not a penalty.
 
 export interface RankQuery {
   readonly position_id?: string | string[]
@@ -35,22 +34,25 @@ export async function RankPage({ query }: { readonly query: RankQuery }) {
       <h1 className={PAGE_TITLE}>{t('nav.rank')}</h1>
       {profile.positions.length > 1 && <PositionSwitch profile={profile} positionId={positionId} words={words} />}
       {list instanceof ApiError
-        ? <Failure error={list} t={t} retry={<LinkButton href={href(shown)}>{t('common.try_again')}</LinkButton>} />
+        ? <Failure error={list} t={t} retry={<LinkButton href={href(shown)} size="lg">{t('common.try_again')}</LinkButton>} />
         : <RankView status={list.data} rows={list.rows} more={list.more ? href(shown + SHOW_FIRST) : null} profile={profile} words={words} />}
     </>
   )
 }
 
-/** One link per own position (works without scripts); the shown one is current. */
+/** One link per own position (works without scripts) as a segmented row; the shown one is current. */
 function PositionSwitch({ profile, positionId, words }: { readonly profile: PortalProfile; readonly positionId: string | undefined; readonly words: L10n }) {
   return (
-    <nav aria-label={words.t('rank.position')} className={`${CARD} flex flex-wrap items-center gap-space-xs`}>
-      {profile.positions.map((position) => (
-        <LinkButton key={position.id} href={`/portal/rank?position_id=${position.id}`} size="lg" variant={position.id === positionId ? 'primary' : 'secondary'}
-          aria-current={position.id === positionId ? 'page' : undefined}>
-          {position.position_ref}
-        </LinkButton>
-      ))}
+    <nav aria-label={words.t('rank.position')} className="flex flex-wrap w-full bg-surface-container-high p-1 rounded-lg gap-1">
+      {profile.positions.map((position) => {
+        const current = position.id === positionId
+        return (
+          <Link key={position.id} href={`/portal/rank?position_id=${position.id}`} prefetch={false} aria-current={current ? 'page' : undefined}
+            className={`flex-1 min-w-24 min-h-11 px-2 rounded-md flex items-center justify-center font-body-lg text-body-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${current ? 'bg-surface text-primary font-semibold shadow-sm' : 'text-secondary font-medium hover:text-on-surface'}`}>
+            {position.position_ref}
+          </Link>
+        )
+      })}
     </nav>
   )
 }
@@ -68,28 +70,28 @@ function RankView({ status, rows, more, profile, words }: {
   return (
     <>
       {status.transition_notice !== null && (
-        <Banner tone="info" title={t('notice.plan.change_scheduled.title')}>{t('notice.plan.change_scheduled.text', { at: words.time(status.transition_notice.effective_from) })}</Banner>
+        <Banner tone="info" title={t('notice.plan.change_scheduled.title')}>{t('notice.plan.change_scheduled.text', { at: words.day(status.transition_notice.effective_from) })}</Banner>
       )}
       {newest === undefined && rows.length === 0
-        ? <EmptyState title={t('rank.no_period')}>{t('rank.no_period_text')}</EmptyState>
+        ? <PortalEmpty heading="h2" title={t('rank.no_period')}>{t('rank.no_period_text')}</PortalEmpty>
         : (
           <section aria-labelledby="rank-title" data-testid="card" className="bg-primary text-on-primary rounded-xl p-space-md shadow-md flex flex-col gap-space-sm">
-            <span className="text-caption font-caption tracking-wider uppercase">
+            <span className="font-body-md text-body-md">
               {status.position.position_ref}{newest === undefined ? '' : ` · ${words.period(newest.period.starts_at, newest.period.ends_at)}`}
             </span>
             <div className="flex flex-col">
-              <h2 id="rank-title" className="text-caption font-caption">{t('rank.paid_as')}</h2>
-              <span className="text-display-mobile font-display-mobile font-bold tracking-tight break-words">{newest === undefined ? t('rank.no_period') : rankText(newest.paid_as, t)}</span>
+              <h2 id="rank-title" className="font-body-md text-body-md">{t('rank.paid_as')}</h2>
+              <span className="font-display text-display font-bold tracking-tight break-words">{newest === undefined ? t('rank.no_period') : rankText(newest.paid_as, t)}</span>
             </div>
             {newest !== undefined && (
-              <dl className="grid grid-cols-2 gap-space-xs pt-space-xs border-t border-on-primary/10">
+              <dl className="grid grid-cols-2 gap-space-sm pt-space-sm border-t border-on-primary/20">
                 <div className="flex flex-col min-w-0">
-                  <dt className="text-caption font-caption">{t('rank.highest_title')}</dt>
-                  <dd className="text-body-lg font-body-lg font-semibold break-words">{rankText(newest.titles, t)}</dd>
+                  <dt className="font-body-md text-body-md">{t('rank.highest_title')}</dt>
+                  <dd className="font-body-lg text-body-lg font-semibold break-words">{rankText(newest.titles, t)}</dd>
                 </div>
                 <div className="flex flex-col min-w-0">
-                  <dt className="text-caption font-caption">{t('rank.grace_used')}</dt>
-                  <dd className="text-body-lg font-body-lg font-semibold break-words">{graceText(newest, words)}</dd>
+                  <dt className="font-body-md text-body-md">{t('rank.grace_used')}</dt>
+                  <dd className="font-body-lg text-body-lg font-semibold break-words">{graceText(newest, words)}</dd>
                 </div>
               </dl>
             )}
@@ -97,21 +99,21 @@ function RankView({ status, rows, more, profile, words }: {
         )}
       {status.requirements.map((requirement) => <Requirements key={`${requirement.ladder}-${requirement.rank}`} requirement={requirement} volume={volume} words={words} />)}
       {rows.length > 0 && (
-        <Section title={t('rank.history')} icon="history">
-          <ul className="flex flex-col gap-space-xs">
+        <Group title={t('rank.history')}>
+          <ul className={LIST}>
             {rows.map((row) => (
-              <li key={`${row.period.id}-${row.final}`} className={`${TILE} flex flex-col gap-1`}>
-                <div className="flex items-center justify-between gap-space-sm flex-wrap">
-                  <span className="font-body-lg text-body-lg font-medium text-on-surface">{words.period(row.period.starts_at, row.period.ends_at)}</span>
-                  {row.final ? <StatusBadge state="committed" label={t('rank.final')} /> : <StatusBadge state="calculated" label={t('rank.not_final')} />}
+              <li key={`${row.period.id}-${row.final}`} className={`${ROW} flex flex-col gap-0.5`}>
+                <div className="flex items-baseline justify-between gap-space-sm flex-wrap">
+                  <span className={SECTION_TITLE}>{words.period(row.period.starts_at, row.period.ends_at)}</span>
+                  <StatusText tone={row.final ? 'good' : 'progress'} label={row.final ? t('rank.final') : t('rank.not_final')} />
                 </div>
                 <span className="font-body-lg text-body-lg text-on-surface">{paidAsText(row.paid_as, t)}</span>
-                {row.measures.length > 0 && <span className={`${MONO} text-on-surface-variant break-words`}>{row.measures.map((m) => `${keyLabel(m.measure, t)} ${volume(m.value)}`).join(' · ')}</span>}
+                {row.measures.length > 0 && <span className={`${CAPTION} break-words`}>{row.measures.map((m) => `${keyLabel(m.measure, t)} ${volume(m.value)}`).join(' · ')}</span>}
               </li>
             ))}
           </ul>
           {more !== null && <MoreLink href={more} label={t('rank.more_periods')} t={t} />}
-        </Section>
+        </Group>
       )}
     </>
   )
@@ -129,14 +131,13 @@ function Requirements({ requirement, volume, words }: { readonly requirement: Ra
     ? t('rank.held')
     : grace === undefined ? t('rank.held_by_grace') : t('rank.held_by_grace_of', { used: grace.used, of: grace.of })
   return (
-    <Section title={t('rank.requires', { rank: requirement.rank })} icon="fact_check"
-      aside={<StatusBadge state={requirement.status === 'held' ? 'active' : 'grace'} label={held} />}>
-      <ul className="flex flex-col gap-space-xs">
+    <Group title={t('rank.requires', { rank: requirement.rank })} aside={<StatusText tone={requirement.status === 'held' ? 'good' : 'attention'} label={held} />}>
+      <ul className={LIST}>
         {requirement.items.map((item, index) => (
-          <li key={index} className={`${TILE} flex flex-col gap-1`}>
-            <div className="flex items-center justify-between gap-space-sm flex-wrap">
+          <li key={index} className={`${ROW} flex flex-col gap-0.5`}>
+            <div className="flex items-baseline justify-between gap-space-sm flex-wrap">
               <span className="font-body-lg text-body-lg font-semibold text-on-surface min-w-0 break-words">{requirementText(item, t)}</span>
-              <StatusBadge state={item.met === true ? 'active' : item.met === false ? 'blocked' : 'open'} label={item.met === true ? t('rank.met') : item.met === false ? t('rank.not_met') : '—'} />
+              <StatusText tone={item.met === true ? 'good' : 'neutral'} label={item.met === true ? t('rank.met') : item.met === false ? t('rank.not_met') : t('rank.not_measured')} />
             </div>
             {item.kind === 'measure' && item.required !== undefined && (
               <span className={CAPTION}>{t('rank.measured', { measured: item.measured == null ? '—' : volume(item.measured), required: volume(item.required) })}</span>
@@ -145,6 +146,6 @@ function Requirements({ requirement, volume, words }: { readonly requirement: Ra
           </li>
         ))}
       </ul>
-    </Section>
+    </Group>
   )
 }

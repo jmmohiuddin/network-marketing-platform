@@ -1,18 +1,16 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
 import { Breadcrumbs } from '../../components/page-header'
 import { Button } from '../../components/button'
-import { Icon } from '../../components/icon'
+import { Disclosure } from '../../components/disclosure'
 import { LoadingState } from '../../components/states'
-import { StatusBadge } from '../../components/status-badge'
 import { ApiError } from '../../lib/api'
 import { useResource } from '../../lib/use-resource'
 import { isUuid } from '../admin/format'
 import { positionBadge } from '../people/format'
-import { CAPTION, CARD, ClosedNotice, Failure, LINK_CARD, MONO, PAGE_TITLE, Section, TILE } from './blocks'
+import { CAPTION, CARD, ClosedNotice, Failure, Group, LIST, PAGE_TITLE, ROW, RowLink, SECTION_TITLE, StatusText, toneOfState } from './blocks'
 import type { L10n } from './format'
 import type { Translate } from './i18n'
 import { usePortal } from './shell'
@@ -49,16 +47,16 @@ export function TeamPage() {
     <>
       <h1 className={PAGE_TITLE}>{t('nav.team')}</h1>
       {profile.positions.length > 1 && (
-        <div className={CARD}>
-          <PortalSelect id="team-position" label={t('rank.position')} value={positionId} onChange={(event) => router.push(`${pathname}?position=${event.target.value}`)}
-            options={profile.positions.map((position) => ({ value: position.id, label: position.position_ref }))} />
-        </div>
+        <PortalSelect id="team-position" label={t('rank.position')} value={positionId} onChange={(event) => router.push(`${pathname}?position=${event.target.value}`)}
+          options={profile.positions.map((position) => ({ value: position.id, label: position.position_ref }))} />
       )}
-      <TeamSearchBox key={positionId} positionId={positionId} />
       {/* A node id goes into the API query only when it is a UUID; anything else reads as not found. */}
       {node !== null && !isUuid(node)
         ? <Failure error={new ApiError(404, 'NOT_FOUND', '')} t={t} />
         : <TeamTree key={`${positionId}-${node ?? ''}`} positionId={positionId} node={node} />}
+      <Disclosure summary={t('team.search_title')}>
+        <TeamSearchBox key={positionId} positionId={positionId} />
+      </Disclosure>
     </>
   )
 }
@@ -80,7 +78,7 @@ function TeamSearchBox({ positionId }: { readonly positionId: string }) {
     setQuery(q)
   }
   return (
-    <section aria-label={t('team.search_title')} className="flex flex-col gap-space-xs">
+    <section aria-label={t('team.search_title')} className="flex flex-col gap-space-sm">
       <form role="search" noValidate onSubmit={submit} className="flex items-end gap-space-xs">
         <div className="flex-1 min-w-0">
           <PortalInput id="team-search" label={t('team.search_label')} type="search" value={text} error={error} onChange={(event) => setText(event.target.value)} />
@@ -88,10 +86,10 @@ function TeamSearchBox({ positionId }: { readonly positionId: string }) {
         <Button type="submit" size="lg" icon="search">{t('team.search')}</Button>
       </form>
       {found.error !== null && <PortalFailure error={found.error} onRetry={found.reload} section />}
-      {found.loading && <LoadingState label={t('team.searching')} />}
+      {found.loading && <LoadingState plain label={t('team.searching')} />}
       {found.data !== null && (found.data.matches.length === 0
         ? <p className={CAPTION} role="status">{t('team.no_match', { query: query ?? '' })}</p>
-        : <ul aria-label={t('team.results')} className="flex flex-col gap-space-xs">{found.data.matches.map((match) => <li key={match.position_id}><NodeLink node={match} positionId={positionId} /></li>)}</ul>)}
+        : <ul aria-label={t('team.results')} className="divide-y divide-outline-variant/40 -mx-space-md">{found.data.matches.map((match) => <li key={match.position_id}><NodeLink node={match} positionId={positionId} /></li>)}</ul>)}
     </section>
   )
 }
@@ -106,10 +104,6 @@ function TeamTree({ positionId, node }: { readonly positionId: string; readonly 
   const view = list.data
   return (
     <>
-      <div className={`${TILE} flex items-start gap-space-xs`}>
-        <Icon name="verified_user" size={18} className="text-primary-container mt-0.5" />
-        <p className="font-body-lg text-body-lg text-on-surface-variant">{policyText(view.policy, t)}</p>
-      </div>
       {node !== null && (
         <Breadcrumbs touch label={t('common.breadcrumb')} items={[
           { label: t('team.you_ref', { ref: view.viewer.position_ref }), href: `/portal/team?position=${positionId}` },
@@ -121,24 +115,27 @@ function TeamTree({ positionId, node }: { readonly positionId: string; readonly 
           <NodeFacts node={view.node} you={node === null} words={words} />
         </section>
       )}
-      <Section title={node === null ? t('team.you_sponsor') : t('team.sponsored_by', { ref: view.node?.position_ref ?? t('team.this_position') })} icon="account_tree">
+      <Group title={node === null ? t('team.you_sponsor') : t('team.sponsored_by', { ref: view.node?.position_ref ?? t('team.this_position') })}>
         {list.rows.length === 0
-          ? <p className={CAPTION}>{t('team.nobody_below')}</p>
-          : <ul className="flex flex-col gap-space-xs">{list.rows.map((child) => <li key={child.position_id}><NodeLink node={child} positionId={positionId} /></li>)}</ul>}
-        <ShowMore list={list} label={t('team.more')} />
-      </Section>
+          ? <p className={`${CAPTION} px-space-xs`}>{t('team.nobody_below')}</p>
+          : <ul className={LIST}>{list.rows.map((child) => <li key={child.position_id}><NodeLink node={child} positionId={positionId} /></li>)}</ul>}
+        <ShowMore list={list} label={t('team.more')} count={list.rows.length} />
+      </Group>
       {view.hidden_levels.length > 0 && (
-        <Section title={t('team.deeper')} icon="layers">
-          <ul className="flex flex-col gap-space-xs">
+        <Group title={t('team.deeper')}>
+          <ul className={LIST}>
             {view.hidden_levels.map((level) => (
-              <li key={level.depth} className={`${TILE} flex items-center justify-between gap-space-sm flex-wrap`}>
+              <li key={level.depth} className={`${ROW} min-h-12 flex items-center justify-between gap-space-sm flex-wrap`}>
                 <span className="font-body-lg text-body-lg text-on-surface">{t('team.level', { level: level.depth })}</span>
-                <span className={`${MONO} text-on-surface`}>{t('team.people_totals', { count: level.count })}</span>
+                <span className="font-body-lg text-body-lg text-on-surface-variant tabular-nums">{t('team.people_totals', { count: level.count })}</span>
               </li>
             ))}
           </ul>
-        </Section>
+        </Group>
       )}
+      <Disclosure summary={t('team.policy_title')}>
+        <p className="font-body-lg text-body-lg text-on-surface-variant">{policyText(view.policy, t)}</p>
+      </Disclosure>
     </>
   )
 }
@@ -151,18 +148,18 @@ function NodeFacts({ node, you, words }: { readonly node: TeamNode; readonly you
   const name = node.display_name ?? t('common.name_not_shown')
   return (
     <>
-      <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="font-section-heading text-section-heading text-on-surface break-words">{you ? t('team.name_you', { name }) : name}</span>
-        <span className={`${MONO} text-on-surface-variant px-1.5 py-0.5 rounded bg-surface-container-high`}>{node.position_ref}</span>
-        <StatusBadge state={badge.state} label={status === undefined ? node.status : t(`team.status.${status}`)} />
+      <div className="flex items-baseline justify-between gap-space-sm flex-wrap">
+        <span className={`${SECTION_TITLE} break-words`}>{you ? t('team.name_you', { name }) : name}</span>
+        <StatusText tone={toneOfState(badge.state)} label={status === undefined ? node.status : t(`team.status.${status}`)} />
       </div>
       <span className={CAPTION}>
         {[
+          node.position_ref,
           node.depth === 0 ? null : t('team.level', { level: node.depth }),
           node.enrolled_on == null ? null : t('team.enrolled', { at: words.date(node.enrolled_on) }),
         ].filter(Boolean).join(' · ')}
       </span>
-      {contact.length > 0 && <span className={`${MONO} text-on-surface-variant break-all`}>{contact.join(' · ')}</span>}
+      {contact.length > 0 && <span className={`${CAPTION} break-all`}>{contact.join(' · ')}</span>}
     </>
   )
 }
@@ -170,10 +167,9 @@ function NodeFacts({ node, you, words }: { readonly node: TeamNode; readonly you
 function NodeLink({ node, positionId }: { readonly node: TeamNode; readonly positionId: string }) {
   const { words } = usePortal()
   return (
-    <Link href={`/portal/team?position=${positionId}&node=${node.position_id}`} className={LINK_CARD}
-      aria-label={words.t('team.open', { name: node.display_name ?? node.position_ref, ref: node.position_ref })}>
-      <div className="flex flex-col gap-0.5 min-w-0"><NodeFacts node={node} you={false} words={words} /></div>
-      <Icon name="chevron_right" size={20} className="text-secondary shrink-0" />
-    </Link>
+    <RowLink href={`/portal/team?position=${positionId}&node=${node.position_id}`} label={words.t('team.open', { name: node.display_name ?? node.position_ref, ref: node.position_ref })}>
+      <NodeFacts node={node} you={false} words={words} />
+    </RowLink>
   )
 }
+
