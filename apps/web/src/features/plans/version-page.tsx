@@ -12,7 +12,6 @@ import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { TabPanel, Tabs } from '../../components/tabs'
 import { useToast } from '../../components/toast'
-import { countLabel } from '../../lib/format'
 import type { Market } from '../../lib/markets'
 import { useSession } from '../../lib/session'
 import { LoadFailure, useTabParam } from '../admin/page-states'
@@ -29,15 +28,6 @@ import { TransitionsTab } from './transitions-tab'
 import type { CreditingEvent, PlanDetail, PlanSummary, VersionView } from './types'
 import { CAPTION, MONO, NOTE, RefusalBanner, ifMatch, reloadedIfStale, usePlanData, type PlanData, type RefusalNames } from './ui'
 
-/** Peer views of the version, in the order a plan admin works: the rules, then what is checked, then what was simulated. */
-const TABS = [
-  { id: 'rules', label: 'Rules' },
-  { id: 'transitions', label: 'Transitions' },
-  { id: 'guardrails', label: 'Guardrails' },
-  { id: 'goldens', label: 'Golden datasets' },
-  { id: 'simulations', label: 'Simulations' },
-  { id: 'compare', label: 'Compare' },
-] as const
 const WIDTH_MIN = 2
 const WIDTH_MAX = 20
 

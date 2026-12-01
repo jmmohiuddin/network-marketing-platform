@@ -36,7 +36,7 @@ import {
   EXCEPTIONS_PATH, ITEMS_PATH, PROVIDERS_PATH, SUMMARY_PATH, type ImportResult, type LedgerEntry, type PayoutException,
   type ProviderSummary, type ReconciliationItem,
 } from './types'
-import { LABEL, LINK, MONO, PayeeLink, RegisterCard, useMarkets } from './ui'
+import { LABEL, LINK, MONO, PayeeLink, useMarkets } from './ui'
 
 // PLAN B4 2.3: the API takes result files up to 5 MB.
 const REPORT_MAX_BYTES = 5 * 1024 * 1024

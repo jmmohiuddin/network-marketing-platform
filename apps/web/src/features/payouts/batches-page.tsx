@@ -10,7 +10,7 @@ import { Select } from '../../components/form-field'
 import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { PageHeader } from '../../components/page-header'
 import { StatusLine } from '../../components/status-line'
-import { LoadingState } from '../../components/states'
+import { EmptyState, LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { useToast } from '../../components/toast'
 import { ApiError, isApiError } from '../../lib/api'
@@ -216,16 +216,19 @@ export function PayoutBatchesPage() {
       )}
       {!firstUse && <NeedsYou open={open} summary={summary.data?.providers ?? null} markets={markets} canPrepare={canPrepare} />}
       {!firstUse && <PayoutKpis open={open} summary={summary.data?.providers ?? null} markets={markets} />}
-      <RegisterCard title="Batch register" note="Newest first">
-        <DataTable
-          bare caption="Payout batches" columns={batchColumns(markets)} rows={list.rows} rowKey={(b) => b.id} loading={list.loading}
-          error={tableError(list)} pagination={list.pagination} rowHref={(b) => batchPath(b.id)}
-          empty={{
-            title: 'No payout batch yet', icon: 'payments',
-            description: `Commit a period, then prepare a batch for a market and provider. A second person approves it before anything is sent.${canPrepare ? '' : ' Ask a payout officer to prepare the first batch.'}`,
-          }}
-        />
-      </RegisterCard>
+      {firstUse ? (
+        <EmptyState title="No payout batch yet" icon="payments">
+          Commit a period, then prepare a batch for a market and provider. A second person approves it before anything is sent.{canPrepare ? '' : ' Ask a payout officer to prepare the first batch.'}
+        </EmptyState>
+      ) : (
+        <RegisterCard title="Batch register" note="Newest first">
+          <DataTable
+            bare caption="Payout batches" columns={batchColumns(markets)} rows={list.rows} rowKey={(b) => b.id} loading={list.loading}
+            error={tableError(list)} pagination={list.pagination} rowHref={(b) => batchPath(b.id)}
+            empty={{ title: 'No payout batch yet', icon: 'payments', description: 'Commit a period, then prepare a batch for a market and provider.' }}
+          />
+        </RegisterCard>
+      )}
       {preparing && marketList.data !== null && <PrepareBatchDialog markets={marketList.data.filter((m) => inScope(prepareScope, m.id))} onClose={() => setPreparing(false)} />}
     </>
   )

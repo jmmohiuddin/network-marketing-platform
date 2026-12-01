@@ -19,7 +19,7 @@ import { CODE_BLOCK } from '../admin/ui'
 import { isBonus, kindGroups, kindLabel, passBadge, PASSES, REVERSAL_LABELS, RULE_KINDS, versionApi, versionPage } from './format'
 import { openTarget, useOpenOnHash } from './open-on-hash'
 import type { PlanSummary, Rule, VersionView } from './types'
-import { CAPTION, CARD, H2, ifMatch, MONO, NOTE, RefusalBanner, reloadedIfStale } from './ui'
+import { CARD, H2, ifMatch, MONO, NOTE, RefusalBanner, reloadedIfStale } from './ui'
 
 const RULE_KEY = /^[a-z][a-z0-9_]{0,63}$/
 /** Caps and pools are edited with their own forms on SC-05. */

@@ -119,7 +119,6 @@ describe('PeriodsPage (SC-01)', () => {
       'POST /v1/periods/per-m2/runs': () => apiError(422, 'SYNC_BEHIND', 'Order sync of this market is behind or failing.', SYNC.details),
     })
     renderAs(ANALYST, <PeriodsPage />, fetchMock)
-    const name = periodName(M2.starts_at, M2.ends_at, ZONE)
     const timeline = await screen.findByRole('region', { name: /Lifecycle/ })
     expect(within(timeline).getAllByRole('listitem').find((item) => item.getAttribute('aria-current') === 'step')?.textContent).toContain('Cut-off')
     // The lifecycle is plain text on one line: no step is faded with opacity (it failed contrast, 147 nodes).

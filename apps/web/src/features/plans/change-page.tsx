@@ -19,7 +19,6 @@ import { FILING_LABELS, FilingDialog, type FilingTarget } from './filing-dialog'
 import { calendarZone, STATE_LABELS, versionApi, versionPage } from './format'
 import { GovernanceBar } from './governance'
 import type { DraftScope } from './rules-tab'
-import { RULE_LABELS } from './transitions-tab'
 import type { ApprovalRecord, Filing, Governance, GovernanceKey, PlanDetail, RequiredFiling, VersionView } from './types'
 import { MONO, NOTE, RefusalBanner, useKeptData, usePlanData, type PlanData, type RefusalNames } from './ui'
 

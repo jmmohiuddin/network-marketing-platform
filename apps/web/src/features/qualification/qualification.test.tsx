@@ -97,7 +97,8 @@ describe('QualificationPage (SC-43)', () => {
     const matrix = await screen.findByRole('table', { name: 'Qualification by committed period' })
     const name = periodName(M2.period.starts_at, M2.period.ends_at, 'Europe/Berlin')
     expect(within(matrix).queryByText('Carry')).toBeNull()
-    await user.click(within(matrix).getByRole('button', { name: `Details of ${name}` }))
+    // The calendar (and so the period's name in its zone) arrives with the period list: wait for it.
+    await user.click(await within(matrix).findByRole('button', { name: `Details of ${name}` }))
     const drawer = await screen.findByRole('dialog', { name: `Qualification state: ${name}` })
     const facts = within(drawer).getByTestId('state-details')
     expect(facts.textContent).toContain(`Carrygv ${(1500).toLocaleString()} (1 held)`)
