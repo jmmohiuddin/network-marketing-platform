@@ -166,10 +166,12 @@ export interface ConnectorsTabProps {
   /** The page's "Add connector" primary opens the dialog through this flag. */
   readonly adding: boolean
   readonly onAddClosed: () => void
+  /** The page's "Add connector": offered where the list is empty, at the point of need. */
+  readonly onAdd?: () => void
 }
 
 /** SC-13 "Storefront connectors" tab (FR-ORD-002, D-B2-14): inbound Shopify and WooCommerce webhooks per market. */
-export function ConnectorsTab({ connectors, adding, onAddClosed }: ConnectorsTabProps) {
+export function ConnectorsTab({ connectors, adding, onAddClosed, onAdd }: ConnectorsTabProps) {
   const { readOnly } = useSession()
   const focusAfter = useFocusAfterAction()
   const markets = useResource<readonly Market[]>(adding ? MARKETS_PATH : null)
@@ -186,7 +188,15 @@ export function ConnectorsTab({ connectors, adding, onAddClosed }: ConnectorsTab
       <p className={NOTE}>Each store signs its webhooks with the secret you record here; unsigned or wrongly signed events are refused.</p>
       {connectors.error !== null && <LoadFailure error={connectors.error} onRetry={connectors.reload} section />}
       {connectors.loading && <LoadingState label="Loading connectors" />}
-      {connectors.data !== null && list.length === 0 && <EmptyState title="No storefront is connected. Add a connector for each store that sells in a market." />}
+      {connectors.data !== null && list.length === 0 && (
+        <EmptyState
+          title="No storefront is connected"
+          icon="shopping_bag"
+          action={!readOnly && onAdd !== undefined ? <Button variant="primary" icon="add_circle" onClick={onAdd}>Add connector</Button> : undefined}
+        >
+          A connector is one store that sells in a market. Its orders arrive through a webhook URL that is shown after you add it, and its state shows under Sync health.
+        </EmptyState>
+      )}
       {list.length > 0 && (
         <ul className="flex flex-col gap-space-md">
           {list.map((connector) => <ConnectorCard key={connector.id} connector={connector} onAction={readOnly ? undefined : setAction} />)}

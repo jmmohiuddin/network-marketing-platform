@@ -99,6 +99,52 @@ function routes(extra: Record<string, (query: URLSearchParams) => Response> = {}
   })
 }
 
+describe('IntegrationsPage: empty lists say what the thing is and offer the first step', () => {
+  beforeEach(() => {
+    navigation.search = ''
+  })
+
+  it('explains a service account where there is none and creates one from there', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <IntegrationsPage />, routes({ 'GET /v1/service-accounts': () => ok([]) }))
+    expect(await screen.findByText('No service accounts yet')).toBeTruthy()
+    expect(screen.getByText(/A service account is one system that reads your data through the API\. Each has its own keys, which are shown once\./)).toBeTruthy()
+    // The same action is in the header and at the point of need.
+    const buttons = screen.getAllByRole('button', { name: 'Create service account' })
+    expect(buttons).toHaveLength(2)
+    await user.click(buttons[1]!)
+    expect(screen.getByRole('dialog', { name: 'Create service account' })).toBeTruthy()
+  })
+
+  it('explains webhooks and storefronts and adds one from the empty state', async () => {
+    const user = userEvent.setup()
+    navigation.search = 'tab=webhooks'
+    const view = renderAs(ME, <IntegrationsPage />, routes({ 'GET /v1/webhook-endpoints': () => ok([]) }))
+    expect(await screen.findByText('No webhook endpoints yet')).toBeTruthy()
+    expect(screen.getByText(/A webhook endpoint is a URL of yours that we call when something happens/)).toBeTruthy()
+    await user.click(screen.getAllByRole('button', { name: 'Add webhook endpoint' })[1]!)
+    expect(screen.getByRole('dialog', { name: 'Add webhook endpoint' })).toBeTruthy()
+    view.unmount()
+    navigation.search = 'tab=connectors'
+    renderAs(ME, <IntegrationsPage />, routes({ 'GET /v1/connectors': () => ok([]) }))
+    expect(await screen.findByText('No storefront is connected')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Add connector' })).toHaveLength(2)
+  })
+
+  it('sends a payout provider reader to the markets, where the approval is recorded', async () => {
+    navigation.search = 'tab=payout-providers'
+    renderAs(ME, <IntegrationsPage />, routes({ 'GET /v1/provider-configs': () => ok([]) }))
+    expect(await screen.findByText('No payout provider is recorded')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open the markets' }).getAttribute('href')).toBe('/settings/markets')
+  })
+
+  it('shows no alert while every endpoint is healthy', async () => {
+    renderAs(ME, <IntegrationsPage />, routes({ 'GET /v1/webhook-endpoints': () => ok([endpoint({ last_delivery: { outcome: 'delivered', attempted_at: CREATED } })]) }))
+    await screen.findByRole('tab', { name: 'API keys 1' })
+    expect(screen.queryByText(/webhook endpoints? (is|are) failing/)).toBeNull()
+  })
+})
+
 describe('IntegrationsPage: public API keys', () => {
   beforeEach(() => {
     navigation.search = ''
@@ -116,10 +162,13 @@ describe('IntegrationsPage: public API keys', () => {
     const revoked = within(card).getByText('nmpk_zzzzzzz…').closest('tr')!
     expect(within(revoked).getByText('Revoked')).toBeTruthy()
     expect(within(revoked).queryByRole('button')).toBeNull()
-    const kpis = screen.getByTestId('kpis')
-    expect(within(kpis).getByText('Usable API keys').parentElement?.textContent).toContain('1')
-    expect(within(kpis).getByText('Endpoints failing').parentElement?.textContent).toContain('1')
-    expect(screen.getByRole('tab', { name: 'Public API keys 1' })).toBeTruthy()
+    // No count cards above every tab: the counts are in the tab names, and one alert says what is failing.
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(screen.queryByText('Usable API keys')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'API keys 1' })).toBeTruthy()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, ''))).toEqual(['API keys', 'Webhooks', 'Storefronts', 'Payout providers', 'Sync health'])
+    const alert = screen.getByText('1 webhook endpoint is failing').closest('[role="status"]')!
+    expect(within(alert as HTMLElement).getByRole('button', { name: 'Review webhooks' })).toBeTruthy()
     // Must-not-implement items of SC-13 (PLAN B1 5, B2 5).
     expect(screen.queryByText(/Backfill|Hyperwallet|Wells Fargo|quota|Re-sync|Sync history/i)).toBeNull()
   })

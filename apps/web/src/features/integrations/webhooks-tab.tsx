@@ -126,7 +126,12 @@ function Deliveries({ endpoint, version, onRefresh, onChanged }: {
 }
 
 /** SC-13 "Webhook subscriptions" tab (FR-INT-001, PLAN B1 2.7): endpoints, their actions and delivery attempts. */
-export function WebhooksTab({ endpoints, onChanged }: { readonly endpoints: PagedList<WebhookEndpoint>; readonly onChanged: () => void }) {
+export function WebhooksTab({ endpoints, onChanged, onAdd }: {
+  readonly endpoints: PagedList<WebhookEndpoint>
+  readonly onChanged: () => void
+  /** The page's "Add webhook endpoint": offered where the list is empty, at the point of need. */
+  readonly onAdd?: () => void
+}) {
   const api = useApi()
   const toast = useToast()
   const { readOnly } = useSession()
@@ -207,7 +212,12 @@ export function WebhooksTab({ endpoints, onChanged }: { readonly endpoints: Page
         rowKey={(endpoint) => endpoint.id}
         loading={endpoints.loading}
         error={tableError(endpoints)}
-        empty={{ title: 'No webhook endpoints yet. Add one to be told when a snapshot is ready, a market goes live or a case is decided.' }}
+        empty={{
+          title: 'No webhook endpoints yet',
+          description: 'A webhook endpoint is a URL of yours that we call when something happens: a snapshot is ready, a market goes live or a case is decided. Each call is signed with a secret that is shown once.',
+          icon: 'webhook',
+          action: !readOnly && onAdd !== undefined ? <Button variant="primary" icon="add_circle" onClick={onAdd}>Add webhook endpoint</Button> : undefined,
+        }}
         pagination={endpoints.pagination}
         selectedKey={selected?.id}
       />

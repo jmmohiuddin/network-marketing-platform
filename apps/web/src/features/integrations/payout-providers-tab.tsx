@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useApi } from '../../components/api-provider'
-import { Button } from '../../components/button'
+import { Button, LinkButton } from '../../components/button'
 import { RadioGroup, TextInput } from '../../components/form-field'
 import { EmptyState, LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
@@ -129,7 +129,15 @@ export function PayoutProvidersTab({ providers }: { readonly providers: Resource
       <p className={NOTE}>Only sandbox adapters exist in this build: batches paid through them move no real money. Approvals are recorded per market in the market launch checklist.</p>
       {providers.error !== null && <LoadFailure error={providers.error} onRetry={providers.reload} section />}
       {providers.loading && <LoadingState label="Loading payout providers" />}
-      {providers.data !== null && list.length === 0 && <EmptyState title="No payout provider is recorded. Record one in a market's launch checklist, then configure its adapter here." />}
+      {providers.data !== null && list.length === 0 && (
+        <EmptyState
+          title="No payout provider is recorded"
+          icon="account_balance"
+          action={<LinkButton href="/settings/markets" icon="public">Open the markets</LinkButton>}
+        >
+          A payout provider is approved per market in its launch checklist. Record one there, then configure its adapter here.
+        </EmptyState>
+      )}
       {list.length > 0 && (
         <ul className="flex flex-col gap-space-md">
           {list.map((record) => (
