@@ -17,7 +17,7 @@ export default async function PortalSignInPage() {
   const firebase = firebaseAuthDomain(process.env.FIREBASE_AUTH_DOMAIN) !== null
   return (
     <div lang={locale} className="contents">
-      <Suspense fallback={<LoadingState label={translator(locale)('auth.loading')} />}>
+      <Suspense fallback={<LoadingState plain label={translator(locale)('auth.loading')} />}>
         <PortalSignIn firebase={firebase} locale={locale} />
       </Suspense>
     </div>
