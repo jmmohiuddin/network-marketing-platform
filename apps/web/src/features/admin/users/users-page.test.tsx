@@ -45,6 +45,12 @@ function routes(extra: Record<string, () => Response> = {}) {
   })
 }
 
+/** Opens a row's "More actions" menu and returns the item of that name (menu items are not in the table). */
+async function openMenuItem(user: ReturnType<typeof userEvent.setup>, email: string, itemName: string): Promise<void> {
+  await user.click(await screen.findByRole('button', { name: `More actions for ${email}` }))
+  await user.click(await screen.findByRole('menuitem', { name: itemName }))
+}
+
 describe('UsersPage', () => {
   beforeEach(() => {
     navigation.search = ''
@@ -56,11 +62,70 @@ describe('UsersPage', () => {
     expect(within(bob).getByText('bob@acme.example')).toBeTruthy()
     expect(within(bob).getByText('Commission analyst').closest('li')?.textContent).toContain('All markets')
     expect(within(bob).getByText('Waiting for a second admin')).toBeTruthy()
-    expect(within(bob).getByText('Set up')).toBeTruthy()
+    expect(within(bob).getByText('App active')).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Pending approvals 2' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Admin and approver roles need a second admin' })).toBeTruthy()
     const cy = screen.getByText('cy@acme.example').closest('tr')!
-    expect(within(cy).getByRole('button', { name: 'Resend invitation to cy@acme.example' })).toBeTruthy()
+    expect(within(cy).getByText('No app yet')).toBeTruthy()
+    expect(within(cy).getByText('Never signed in')).toBeTruthy()
+    // Resending is in the row's menu, next to the other things done to a person; Assign role stays visible.
+    expect(within(cy).getByRole('button', { name: 'Assign role to cy@acme.example' })).toBeTruthy()
+    expect(within(cy).queryByRole('button', { name: 'Resend invitation to cy@acme.example' })).toBeNull()
+    await userEvent.setup().click(within(cy).getByRole('button', { name: 'More actions for cy@acme.example' }))
+    const items = screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))
+    expect(items).toEqual(['Declared related participants of cy@acme.example', 'Resend invitation to cy@acme.example', 'Deactivate cy@acme.example'])
+  })
+
+  it('opens with a status line that says who needs attention, and its parts act', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <UsersPage />, routes())
+    const waiting = await screen.findByRole('button', { name: '2 grants waiting for a second admin' })
+    const status = waiting.closest('[role="status"]')!
+    expect(status.textContent).toContain('2 users · 1 without an authenticator app · 2 grants waiting for a second admin')
+    // The static notice and the four count cards are gone.
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Admin and approver roles need a second admin' })).toBeNull()
+    await user.click(within(status as HTMLElement).getByRole('button', { name: '1 without an authenticator app' }))
+    expect(screen.queryByText('Bob Builder')).toBeNull()
+    expect(screen.getByText('cy@acme.example')).toBeTruthy()
+    expect((screen.getByLabelText('No authenticator app') as HTMLInputElement).checked).toBe(true)
+    await user.click(within(status as HTMLElement).getByRole('button', { name: '2 grants waiting for a second admin' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/settings/users?tab=approvals')
+  })
+
+  it('filters the loaded page by name, role and state and says when nothing matches', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <UsersPage />, routes())
+    await screen.findByText('Bob Builder')
+    await user.type(screen.getByLabelText('Search by name or email'), 'CY@')
+    expect(screen.queryByText('Bob Builder')).toBeNull()
+    expect(screen.getByText('cy@acme.example')).toBeTruthy()
+    await user.clear(screen.getByLabelText('Search by name or email'))
+    await user.selectOptions(screen.getByLabelText('Has role'), 'r-analyst')
+    expect(screen.getByText('Bob Builder')).toBeTruthy()
+    expect(screen.queryByText('cy@acme.example')).toBeNull()
+    await user.selectOptions(screen.getByLabelText('State'), 'invited')
+    expect(await screen.findByText('No user matches these filters')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByText('Bob Builder')).toBeTruthy()
+    expect(screen.getByText('cy@acme.example')).toBeTruthy()
+  })
+
+  it('links a person to their audit events when the viewer may read the log, and warns before deactivating oneself', async () => {
+    const user = userEvent.setup()
+    const me = adminMe({ navigation: [{ key: 'audit', label: 'Audit log', path: '/settings/audit' }] })
+    const own: UserView = { ...USERS[0]!, id: me.user.id, email: me.user.email, display_name: 'Ada Admin' }
+    renderAs(me, <UsersPage />, routes({ 'GET /v1/users': () => ok([own]) }))
+    await openMenuItem(user, me.user.email, `View audit log of ${me.user.email}`)
+    expect(navigation.router.push).toHaveBeenCalledWith(`/settings/audit?actor_id=${me.user.id}`)
+    await openMenuItem(user, me.user.email, `Deactivate ${me.user.email}`)
+    expect(screen.getByText(/This is your own account: you lose access\./)).toBeTruthy()
+  })
+
+  it('shows no audit link when the log is not in the viewer’s navigation', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <UsersPage />, routes())
+    await user.click(await screen.findByRole('button', { name: 'More actions for bob@acme.example' }))
+    expect(screen.queryByRole('menuitem', { name: /View audit log/ })).toBeNull()
   })
 
   it('invites a user with an Idempotency-Key and reloads the list', async () => {
@@ -109,7 +174,7 @@ describe('UsersPage', () => {
   it('BUG-028: after Deactivate, focus lands on the users list, not the body', async () => {
     const user = userEvent.setup()
     renderAs(ME, <UsersPage />, routes({ 'POST /v1/users/u2/deactivate': () => ok({ id: 'u2' }) }))
-    await user.click(await screen.findByRole('button', { name: 'Deactivate bob@acme.example' }))
+    await openMenuItem(user, 'bob@acme.example', 'Deactivate bob@acme.example')
     await user.click(screen.getByRole('button', { name: 'Deactivate user' }))
     expect(await screen.findByText('bob@acme.example was deactivated.')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('tabpanel'))
@@ -147,7 +212,7 @@ describe('UsersPage', () => {
     const user = userEvent.setup()
     const refusal = 'This would leave the tenant without an administrator.'
     renderAs(ME, <UsersPage />, routes({ 'POST /v1/users/u2/deactivate': () => apiError(422, 'LAST_ADMIN', refusal) }))
-    await user.click(await screen.findByRole('button', { name: 'Deactivate bob@acme.example' }))
+    await openMenuItem(user, 'bob@acme.example', 'Deactivate bob@acme.example')
     await user.click(screen.getByRole('button', { name: 'Deactivate user' }))
     expect(await screen.findByText(refusal)).toBeTruthy()
     expect(screen.getByRole('dialog', { name: 'Deactivate user' })).toBeTruthy()
@@ -174,12 +239,37 @@ describe('UsersPage', () => {
 })
 
 describe('UsersPage roles tab (SC-28 permission matrix)', () => {
+  it('shows what one role holds, grouped by area, and picks another role from the list', async () => {
+    navigation.search = 'tab=roles'
+    const user = userEvent.setup()
+    renderAs(ME, <UsersPage />, routes())
+    const detail = await screen.findByRole('region', { name: 'Tenant admin' })
+    expect(within(detail).getByText('Base role · 0 users · 2 permissions')).toBeTruthy()
+    expect(within(detail).getByText('Needs an authenticator app')).toBeTruthy()
+    expect(within(detail).getByText('Granting it needs a second admin')).toBeTruthy()
+    expect(within(detail).getByRole('heading', { level: 4, name: 'Settings and access' })).toBeTruthy()
+    expect(within(detail).getByText('Manage users and roles')).toBeTruthy()
+    await user.click(within(screen.getByRole('navigation', { name: 'Roles' })).getByRole('button', { name: /Commission analyst/ }))
+    const next = screen.getByRole('region', { name: 'Commission analyst' })
+    expect(within(next).getByText('Base role · 1 user · 1 permission')).toBeTruthy()
+    expect(within(next).getByText('No authenticator app required')).toBeTruthy()
+  })
+
+  it('keeps the permission matrix a grid behind Compare roles: it never stacks into cards on a phone', async () => {
+    navigation.search = 'tab=roles'
+    renderAs(ME, <UsersPage />, routes())
+    const matrix = await screen.findByRole('table', { name: /Permission matrix/ })
+    expect(matrix.closest('details')!.querySelector('summary')!.textContent).toContain('Compare roles')
+    expect(matrix.className).not.toContain('max-sm:block')
+    expect(matrix.getAttribute('role')).toBeNull()
+  })
+
   it('shows capabilities as rows and roles as columns, and the changes from the starting role before creating', async () => {
     navigation.search = 'tab=roles'
     const user = userEvent.setup()
     renderAs(ME, <UsersPage />, routes())
     const matrix = await screen.findByRole('table', { name: /Permission matrix/ })
-    expect(within(matrix).getByRole('columnheader', { name: 'Tenant admin (base role)' })).toBeTruthy()
+    expect(within(matrix).getByRole('columnheader', { name: 'Tenant admin' })).toBeTruthy()
     const row = within(matrix).getByText('Read compliance reports').closest('tr')!
     // Each cell is an icon (hidden from assistive technology) followed by the word.
     expect([...row.querySelectorAll('td')].map((cell) => cell.firstElementChild?.lastChild?.textContent)).toEqual(['No', 'Yes'])
@@ -269,7 +359,7 @@ describe('UsersPage user drawer (D-B4-11)', () => {
   it('opens the drawer from the row action', async () => {
     const user = userEvent.setup()
     renderAs(ME, <UsersPage />, routes())
-    await user.click(await screen.findByRole('button', { name: 'Related participants of bob@acme.example' }))
+    await openMenuItem(user, 'bob@acme.example', 'Declared related participants of bob@acme.example')
     expect(navigation.router.replace).toHaveBeenCalledWith('/settings/users?user=u2')
   })
 })
