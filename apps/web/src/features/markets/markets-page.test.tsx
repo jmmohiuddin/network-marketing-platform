@@ -37,14 +37,51 @@ function onTab(tab: string) {
   router.params = new URLSearchParams(tab === 'markets' ? '' : `tab=${tab}`)
 }
 
+/** Opens a row's "More actions" menu and chooses an item (edit and delete are in the menu, the destructive one last). */
+async function chooseFromMenu(user: ReturnType<typeof userEvent.setup>, trigger: string, item: string): Promise<void> {
+  await user.click(await screen.findByRole('button', { name: trigger }))
+  await user.click(await screen.findByRole('menuitem', { name: item }))
+}
+
 describe('MarketsPage', () => {
   it('lists markets with their state and a link to the launch checklist', async () => {
     onTab('markets')
     renderAs(ADMIN, <MarketsPage />, routes())
     const table = await screen.findByRole('table', { name: 'Markets' })
     expect(within(table).getByText('Draft')).toBeTruthy()
-    expect(within(table).getByRole('link', { name: 'Launch checklist of FR' }).getAttribute('href')).toBe(`/settings/markets/${FR.id}`)
+    expect(within(table).getByRole('link', { name: 'Open checklist of FR' }).getAttribute('href')).toBe(`/settings/markets/${FR.id}`)
     expect(screen.getByTestId('primary-action').textContent).toContain('Add market')
+    // The details of the market are one second line, not four columns.
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Market', 'State', 'Launch readiness', 'Actions'])
+    expect(within(table).getByText('EUR · Europe/Paris · fr · e2e-fixture')).toBeTruthy()
+    // Edit and the destructive Delete are in the menu, not beside the checklist link.
+    expect(within(table).queryByRole('button', { name: 'Edit market FR' })).toBeNull()
+    expect(within(table).queryByRole('button', { name: 'Delete market FR' })).toBeNull()
+  })
+
+  it('shows how far each draft market is from go-live, and nothing to open for a live one', async () => {
+    onTab('markets')
+    const live: Market = { ...DE, state: 'live' }
+    const checklist = { market: { id: FR.id, code: 'FR', name: 'France', state: 'draft', market_pack: 'x' }, items: Array.from({ length: 11 }, (_, index) => ({ item: `i${index}`, title: `Item ${index}`, kind: 'evidence', category: 'regulatory', mandatory: true, status: index < 3 ? 'complete' : 'missing', entry: null, detail: null })), summary: { complete: 3, missing: 8, needs_risk_acceptance: 0 }, pending_request: null, eligible_signers: [] }
+    const fetchMock = routes({
+      'GET /v1/markets': () => json(200, { data: [FR, live], meta: {} }),
+      [`GET /v1/markets/${FR.id}/checklist`]: () => json(200, { data: checklist, meta: {} }),
+    })
+    renderAs(ADMIN, <MarketsPage />, fetchMock)
+    expect(await screen.findByText('3 of 11 ready · 8 missing')).toBeTruthy()
+    expect(screen.getByText('Live: the checklist is closed')).toBeTruthy()
+    // Only drafts are read; a live market's checklist is not requested for the table.
+    expect(callsTo(fetchMock, 'GET', `/v1/markets/${live.id}/checklist`)).toHaveLength(0)
+    expect(screen.getByRole('link', { name: 'View checklist of DE' })).toBeTruthy()
+  })
+
+  it('does not read any checklist for a user who cannot open it', async () => {
+    onTab('markets')
+    const fetchMock = routes()
+    renderAs(adminMe({ permissions: ['settings.manage'], roles: [{ ...TENANT_ADMIN, market_ids: null }] }), <MarketsPage />, fetchMock)
+    await screen.findByRole('table', { name: 'Markets' })
+    expect(screen.queryByText('Launch readiness')).toBeNull()
+    expect(callsTo(fetchMock, 'GET', `/v1/markets/${FR.id}/checklist`)).toHaveLength(0)
   })
 
   it('creates a draft market with a reason and an Idempotency-Key', async () => {
@@ -74,7 +111,7 @@ describe('MarketsPage', () => {
     const user = userEvent.setup()
     const fetchMock = routes({ 'PATCH /v1/markets/0a000000-0000-4000-8000-000000000001': () => json(200, { data: { ...FR, languages: ['fr', 'en'] }, meta: {} }) })
     renderAs(ADMIN, <MarketsPage />, fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Edit market FR' }))
+    await chooseFromMenu(user, 'More actions for market FR', 'Edit market FR')
     const dialog = screen.getByRole('dialog')
     await user.clear(within(dialog).getByLabelText('Languages'))
     await user.type(within(dialog).getByLabelText('Languages'), 'fr, en')
@@ -93,7 +130,7 @@ describe('MarketsPage', () => {
       [`DELETE /v1/markets/${FR.id}`]: () => apiError(409, 'MARKET_REFERENCED', 'The market is referenced and cannot be deleted.', { references: { calendars: 1, grants: 0 } }),
     })
     renderAs(ADMIN, <MarketsPage />, fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Delete market FR' }))
+    await chooseFromMenu(user, 'More actions for market FR', 'Delete market FR')
     const dialog = screen.getByRole('dialog')
     await user.type(within(dialog).getByLabelText('Reason'), 'Not launching')
     await user.click(within(dialog).getByRole('button', { name: 'Delete market FR' }))
@@ -137,7 +174,7 @@ describe('MarketsPage', () => {
     const drawer = screen.getByRole('dialog', { name: 'Periods of FR monthly' })
     expect(await within(drawer).findByText(localBound('2026-12-31T23:00:00.000Z', 'Europe/Paris'))).toBeTruthy()
     await user.click(within(drawer).getByRole('button', { name: 'Close panel' }))
-    await user.click(screen.getByRole('button', { name: 'Delete calendar FR monthly' }))
+    await chooseFromMenu(user, 'More actions for calendar FR monthly', 'Delete calendar FR monthly')
     const dialog = screen.getByRole('dialog')
     await user.type(within(dialog).getByLabelText('Reason'), 'Wrong zone')
     await user.click(within(dialog).getByRole('button', { name: 'Delete calendar FR monthly' }))
@@ -149,7 +186,7 @@ describe('MarketsPage', () => {
     const user = userEvent.setup()
     const fetchMock = routes({ 'DELETE /v1/brands/b1': () => noContent() })
     renderAs(ADMIN, <MarketsPage />, fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Delete brand Acme Nutrition' }))
+    await chooseFromMenu(user, 'More actions for brand Acme Nutrition', 'Delete brand Acme Nutrition')
     await user.type(within(screen.getByRole('dialog')).getByLabelText('Reason'), 'Retired')
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete brand Acme Nutrition' }))
     expect(await screen.findByText('Brand Acme Nutrition deleted.')).toBeTruthy()
@@ -158,7 +195,7 @@ describe('MarketsPage', () => {
   it('shows no write control to a reader', async () => {
     onTab('markets')
     renderAs(adminMe({ permissions: ['market.signoff'] }), <MarketsPage />, routes())
-    expect(await screen.findByRole('link', { name: 'Launch checklist of FR' })).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Open checklist of FR' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Add|Edit|Delete/ })).toBeNull()
   })
 
@@ -172,15 +209,18 @@ describe('MarketsPage', () => {
       'GET /v1/calendars': () => json(200, { data: [calendarOfDe, CAL], meta: {} }),
     })
     const view = renderAs(scoped, <MarketsPage />, fetchMock)
-    expect(await screen.findByRole('button', { name: 'Edit market FR' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Edit market DE' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete market DE' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'More actions for market FR' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Edit market FR', 'Delete market FR'])
+    // The market outside the user's scope has no menu at all.
+    expect(screen.queryByRole('button', { name: 'More actions for market DE' })).toBeNull()
     expect(screen.queryByTestId('primary-action')).toBeNull()
     view.unmount()
     onTab('calendars')
     renderAs(scoped, <MarketsPage />, fetchMock)
-    expect(await screen.findByRole('button', { name: 'Rename calendar FR monthly' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Rename calendar DE monthly' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'More actions for calendar FR monthly' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Extend calendar FR monthly', 'Rename calendar FR monthly', 'Delete calendar FR monthly'])
+    expect(screen.queryByRole('button', { name: 'More actions for calendar DE monthly' })).toBeNull()
+    await user.keyboard('{Escape}')
     await user.click(screen.getByTestId('primary-action'))
     const options = within(screen.getByRole('dialog', { name: 'Add calendar' })).getAllByRole('option').map((option) => option.getAttribute('value'))
     expect(options).toContain(FR.id)
