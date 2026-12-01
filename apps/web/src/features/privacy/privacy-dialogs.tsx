@@ -14,12 +14,13 @@ import { PRIVACY_REQUESTS_PATH, type Corrections, type PrivacyRequestDetail, typ
 
 const NOTE_MAX = 1000
 const IDS = { method: 'verify-method', subject: 'verify-subject', note: 'verify-note', name: 'correct-name', email: 'correct-email', phone: 'correct-phone' } as const
-const METHODS: readonly VerificationMethod[] = ['contact_match', 'document', 'other']
+// The document is the last choice: it sends the DPO to the case record first, so the two checks that finish here come before it.
+const METHODS: readonly VerificationMethod[] = ['contact_match', 'other', 'document']
 // An email match proves no control of the mailbox, so the API refuses it for these (VERIFICATION_METHOD_NOT_ALLOWED).
 const MAILBOX_PROOF_NEEDED: ReadonlySet<string> = new Set(['erasure', 'correction'])
 const METHOD_HELP: Readonly<Record<VerificationMethod, string>> = {
   contact_match: 'Refused unless the requester’s email equals the member’s contact email.',
-  document: 'Attach the identity document to the case first.',
+  document: 'Attach the identity document on the case record first.',
   other: 'Describe the check in the note.',
 }
 

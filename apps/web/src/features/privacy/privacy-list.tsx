@@ -1,16 +1,14 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Button } from '../../components/button'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { FiltersBar, type FilterChip } from '../../components/filters-bar'
-import { Checkbox, Select, TextInput } from '../../components/form-field'
-import { KpiCard } from '../../components/kpi-card'
+import { Select, TextInput } from '../../components/form-field'
 import { PageHeader } from '../../components/page-header'
-import { NotAvailable } from '../../components/states'
+import { NotAvailable, Skeleton } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { useToast } from '../../components/toast'
 import { formatDateTime } from '../../lib/format'
@@ -19,11 +17,12 @@ import { useResource, type Query } from '../../lib/use-resource'
 import { emailError, requiredError } from '../../lib/validation'
 import { FormDialog, TextAreaField } from '../admin/form-dialog'
 import { tableError, usePagedList } from '../admin/resource'
+import { AttentionStrip } from '../cases/attention-strip'
 import { CHANNEL_LABELS, deadlineOf, referenceOf, REQUEST_TYPES, STATE_BADGES, STATE_LABELS, TYPE_HELP, TYPE_LABELS, type Deadline } from './format'
 import { PRIVACY_REQUESTS_PATH, type PrivacyRequestDetail, type PrivacyRequestRow, type RequestState, type RequestType } from './types'
 
 const MONO = 'font-data-mono-sm text-data-mono-sm'
-/** The API's page limit: the KPIs count open requests from one page of each state. */
+/** The API's page limit: the figures count open requests from one page of each state. */
 const KPI_LIMIT = 200
 const FILTER_KEYS = ['state', 'type', 'overdue'] as const
 const STATES = Object.keys(STATE_LABELS) as RequestState[]
@@ -34,9 +33,9 @@ const DEADLINE_CLASS: Readonly<Record<Deadline['tone'], string>> = {
   danger: 'text-error font-semibold',
 }
 
-/** The deadline indicator: "n days left", "Overdue by n days", "No deadline configured" (C-B5-4). */
+/** The deadline in words: "n days left", "Overdue by n days", "Set when the identity is verified" (C-B5-4). Body text, not code. */
 export function DeadlineText({ deadline }: { readonly deadline: Deadline }) {
-  return <span className={`${MONO} ${DEADLINE_CLASS[deadline.tone]}`}>{deadline.text}</span>
+  return <span className={DEADLINE_CLASS[deadline.tone]}>{deadline.text}</span>
 }
 
 /** privacy.policy escalate_before_days, or null while unset or unreadable. */
@@ -49,43 +48,18 @@ function columns(now: number, escalateDays: number | null): readonly DataTableCo
   return [
     {
       key: 'request', header: 'Request', cell: (row) => (
-        <div className="flex flex-col">
-          <Link className="text-primary font-semibold hover:underline" href={`/privacy/${row.id}`}>{TYPE_LABELS[row.type]}</Link>
-          <span className={`${MONO} text-secondary`}>{referenceOf(row.id)}</span>
-        </div>
+        <span className="flex flex-col">
+          <span>{TYPE_LABELS[row.type]}</span>{' '}
+          <span className={`${MONO} text-secondary font-normal`}>{referenceOf(row.id)}</span>
+        </span>
       ),
     },
     { key: 'channel', header: 'Channel', cell: (row) => CHANNEL_LABELS[row.channel] },
     { key: 'subject', header: 'Member', cell: (row) => (row.subject === null ? <span className="text-secondary">Not verified yet</span> : <span className={MONO}>{row.subject.external_ref}</span>) },
-    { key: 'received', header: 'Received', cell: (row) => <span className={`${MONO} whitespace-nowrap`}>{formatDateTime(row.received_at)}</span> },
+    { key: 'received', header: 'Received', cell: (row) => <span className="whitespace-nowrap">{formatDateTime(row.received_at)}</span> },
     { key: 'deadline', header: 'Deadline', cell: (row) => <DeadlineText deadline={deadlineOf(row, now, escalateDays)} /> },
     { key: 'state', header: 'State', cell: (row) => <StatusBadge state={STATE_BADGES[row.state]} label={STATE_LABELS[row.state]} /> },
   ]
-}
-
-/**
- * sc_15 four KPI cards over the open requests (received + in progress).
- * shortcut: counted from the first 200 of each state (no counts route); "n+" says when there are more. Add a counts route if queues grow.
- */
-function PrivacyKpis({ now, escalateDays }: { readonly now: number; readonly escalateDays: number | null }) {
-  const received = useResource<PrivacyRequestRow[]>(PRIVACY_REQUESTS_PATH, { state: 'received', limit: KPI_LIMIT })
-  const inProgress = useResource<PrivacyRequestRow[]>(PRIVACY_REQUESTS_PATH, { state: 'in_progress', limit: KPI_LIMIT })
-  const loaded = received.data !== null && inProgress.data !== null
-  const open = [...(received.data ?? []), ...(inProgress.data ?? [])]
-  const more = typeof received.meta.next_cursor === 'string' || typeof inProgress.meta.next_cursor === 'string'
-  const count = (rows: readonly PrivacyRequestRow[]) => (loaded ? `${rows.length}${more ? '+' : ''}` : null)
-  const failed = received.error !== null || inProgress.error !== null ? 'Could not be loaded.' : undefined
-  const overdue = open.filter((row) => deadlineOf(row, now, escalateDays).tone === 'danger')
-  const soon = open.filter((row) => deadlineOf(row, now, escalateDays).tone === 'warning')
-  return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md" data-testid="kpis">
-      <KpiCard label="Open requests" icon="assignment_turned_in" value={count(open)} detail={failed ?? 'Received or in progress'} />
-      <KpiCard label="Overdue" icon="lock_clock" value={count(overdue)} detail={failed ?? 'Past their deadline'} />
-      <KpiCard label="Due soon" icon="timer" value={escalateDays === null ? null : count(soon)}
-        detail={failed ?? (escalateDays === null ? 'No escalation days configured' : `Due within ${escalateDays} days`)} />
-      <KpiCard label="Not verified" icon="fingerprint" value={received.data === null ? null : `${received.data.length}${typeof received.meta.next_cursor === 'string' ? '+' : ''}`} detail={failed ?? 'Identity still to check'} />
-    </div>
-  )
 }
 
 const RECORD_IDS = { type: 'record-type', name: 'record-name', email: 'record-email', ref: 'record-ref', details: 'record-details', via: 'record-via' } as const
@@ -137,23 +111,52 @@ function RecordRequestDialog({ onClose }: { readonly onClose: () => void }) {
   )
 }
 
-function RequestTable({ query, now, escalateDays }: { readonly query: Query; readonly now: number; readonly escalateDays: number | null }) {
+interface QueueEmpty {
+  readonly title: string
+  readonly description: string
+  readonly icon: string
+  readonly action?: ReactNode
+}
+
+function RequestTable({ query, now, escalateDays, empty }: { readonly query: Query; readonly now: number; readonly escalateDays: number | null; readonly empty: QueueEmpty }) {
   const list = usePagedList<PrivacyRequestRow>(PRIVACY_REQUESTS_PATH, query)
   return (
-    <DataTable caption="Privacy requests" columns={columns(now, escalateDays)} rows={list.rows} rowKey={(row) => row.id} loading={list.loading}
-      error={tableError(list)} empty={{ title: 'No privacy request matches these filters' }} pagination={list.pagination} stackOnPhone />
+    <DataTable caption="Privacy requests" columns={columns(now, escalateDays)} rows={list.rows} rowKey={(row) => row.id} rowHref={(row) => `/privacy/${row.id}`}
+      loading={list.loading} error={tableError(list)} empty={empty} pagination={list.pagination} stackOnPhone />
   )
 }
 
-/** SC-15 Privacy requests (FR-PRV-001, PLAN B5 §5): KPIs, filters in the URL, the request table with its deadline indicator. */
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many)
+
+/** The sentence under the title, from the counts of the figures: what needs the DPO now. */
+export function privacySummary(counts: { readonly notVerified: number; readonly overdue: number; readonly soon: number; readonly open: number }, more: boolean): string {
+  const n = (count: number) => `${count}${more ? '+' : ''}`
+  const parts = [
+    ...(counts.notVerified > 0 ? [`${n(counts.notVerified)} ${plural(counts.notVerified, 'needs', 'need')} identity verification`] : []),
+    ...(counts.overdue > 0 ? [`${n(counts.overdue)} overdue`] : []),
+    ...(counts.soon > 0 ? [`${n(counts.soon)} due soon`] : []),
+  ]
+  if (parts.length > 0) return `${parts.join(', ')}.`.replace(/^./, (first) => first.toUpperCase())
+  return counts.open > 0 ? `${n(counts.open)} open, none overdue.` : 'No open requests.'
+}
+
+/**
+ * SC-15 Privacy requests (FR-PRV-001, PLAN B5 §5): a live summary, figures that filter the list, filters in the URL, the
+ * request table with its deadline.
+ * shortcut: counted from the first 200 of each state (no counts route); "n+" says when there are more. Add a counts route if queues grow.
+ */
 export function PrivacyRequestsPage() {
-  const { can, readOnly } = useSession()
+  const { me, can, readOnly } = useSession()
   const params = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
+  const toast = useToast()
   const escalateDays = useEscalateDays()
+  const allowed = can('privacy.manage')
+  const received = useResource<PrivacyRequestRow[]>(allowed ? PRIVACY_REQUESTS_PATH : null, { state: 'received', limit: KPI_LIMIT })
+  const inProgress = useResource<PrivacyRequestRow[]>(allowed ? PRIVACY_REQUESTS_PATH : null, { state: 'in_progress', limit: KPI_LIMIT })
   const [recording, setRecording] = useState(false)
-  if (!can('privacy.manage')) return <NotAvailable />
+  if (!allowed) return <NotAvailable />
   const now = Date.now()
   const update = (changes: Readonly<Record<string, string | null>>) => {
     const next = new URLSearchParams(params)
@@ -167,26 +170,75 @@ export function PrivacyRequestsPage() {
   const state = STATES.find((value) => value === params.get('state')) ?? ''
   const type = REQUEST_TYPES.find((value) => value === params.get('type')) ?? ''
   const overdue = params.get('overdue') === 'true'
+  const clear = () => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))
   const chips: FilterChip[] = [
     ...(state === '' ? [] : [{ key: 'state', label: `State: ${STATE_LABELS[state]}`, onRemove: () => update({ state: null }) }]),
     ...(type === '' ? [] : [{ key: 'type', label: `Type: ${TYPE_LABELS[type as RequestType]}`, onRemove: () => update({ type: null }) }]),
     ...(overdue ? [{ key: 'overdue', label: 'Overdue', onRemove: () => update({ overdue: null }) }] : []),
   ]
   const query: Query = { state: state === '' ? undefined : state, type: type === '' ? undefined : type, overdue: overdue ? 'true' : undefined }
+
+  const loaded = received.data !== null && inProgress.data !== null
+  const failed = received.error !== null || inProgress.error !== null
+  const open = [...(received.data ?? []), ...(inProgress.data ?? [])]
+  const more = typeof received.meta.next_cursor === 'string' || typeof inProgress.meta.next_cursor === 'string'
+  const count = (rows: readonly PrivacyRequestRow[]) => (loaded ? `${rows.length}${more ? '+' : ''}` : null)
+  const overdueRows = open.filter((row) => deadlineOf(row, now, escalateDays).tone === 'danger')
+  const soonRows = open.filter((row) => deadlineOf(row, now, escalateDays).tone === 'warning')
+  const notVerified = received.data ?? []
+  const canSeeSettings = me.navigation.some((entry) => entry.path.startsWith('/settings'))
+
+  const formAddress = me.tenant === null || typeof window === 'undefined' ? null : `${window.location.origin}/privacy-request?tenant=${me.tenant.slug}`
+  async function copyAddress() {
+    if (formAddress === null) return
+    try {
+      await navigator.clipboard.writeText(formAddress)
+      toast({ message: 'Public form address copied.' })
+    } catch {
+      toast({ message: 'The address could not be copied. Select it and copy it.' })
+    }
+  }
+  const empty: QueueEmpty = chips.length > 0
+    ? { title: 'No privacy request matches these filters', description: 'Change a filter, or clear them to see every request.', icon: 'filter_alt_off', action: <Button onClick={clear}>Clear filters</Button> }
+    : {
+      title: 'No privacy requests yet',
+      description: formAddress === null
+        ? 'Requests arrive from the portal, from the public form and from you.'
+        : `Requests arrive from the portal, from the public form and from you. The public form is at ${formAddress}.`,
+      icon: 'inbox',
+      action: formAddress === null ? undefined : <Button icon="content_copy" onClick={copyAddress}>Copy link</Button>,
+    }
   return (
     <>
       <PageHeader
         title="Privacy requests"
-        summary="Data-subject requests from the portal, the public form and staff. Verify the requester, submit the case with its retention basis; another DPO decides."
+        summary={loaded
+          ? privacySummary({ notVerified: notVerified.length, overdue: overdueRows.length, soon: escalateDays === null ? 0 : soonRows.length, open: open.length }, more)
+          : failed ? undefined : <Skeleton className="h-4 w-56 mt-1.5" />}
         actions={!readOnly && <Button variant="primary" icon="add_circle" data-testid="primary-action" onClick={() => setRecording(true)}>Record a request</Button>}
       />
-      <PrivacyKpis now={now} escalateDays={escalateDays} />
-      <FiltersBar label="Filter privacy requests" chips={chips} onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}>
+      <AttentionStrip label="Show the requests for" items={[
+        {
+          id: 'not-verified', label: 'Not verified', value: received.data === null ? null : count(notVerified), detail: failed ? 'Could not be loaded.' : 'Identity still to check',
+          pressed: state === 'received' && !overdue,
+          onPress: () => (state === 'received' && !overdue ? update({ state: null, overdue: null }) : update({ state: 'received', overdue: null })),
+        },
+        {
+          id: 'overdue', label: 'Overdue', value: count(overdueRows), detail: failed ? 'Could not be loaded.' : 'Past their deadline', danger: overdueRows.length > 0,
+          pressed: overdue,
+          onPress: () => update({ overdue: overdue ? null : 'true', state: null }),
+        },
+        ...(escalateDays === null ? [] : [{ id: 'soon', label: 'Due soon', value: count(soonRows), detail: failed ? 'Could not be loaded.' : `Due within ${escalateDays} days` }]),
+        { id: 'open', label: 'Open requests', value: count(open), detail: failed ? 'Could not be loaded.' : 'Received or in progress' },
+      ]} />
+      {escalateDays === null && canSeeSettings && (
+        <p className="font-caption text-caption text-secondary">Set the escalation days in the privacy settings to see which requests are close to their deadline.</p>
+      )}
+      <FiltersBar label="Filter privacy requests" chips={chips} onClear={clear} collapseOnPhone>
         <Select label="State" value={state} options={[{ value: '', label: 'All states' }, ...STATES.map((value) => ({ value, label: STATE_LABELS[value] }))]} onChange={(event) => update({ state: event.target.value })} />
         <Select label="Type" value={type} options={[{ value: '', label: 'All types' }, ...REQUEST_TYPES.map((value) => ({ value, label: TYPE_LABELS[value] }))]} onChange={(event) => update({ type: event.target.value })} />
-        <Checkbox label="Overdue only" checked={overdue} onChange={(event) => update({ overdue: event.target.checked ? 'true' : null })} />
       </FiltersBar>
-      <RequestTable key={JSON.stringify(query)} query={query} now={now} escalateDays={escalateDays} />
+      <RequestTable key={JSON.stringify(query)} query={query} now={now} escalateDays={escalateDays} empty={empty} />
       {recording && <RecordRequestDialog onClose={() => setRecording(false)} />}
     </>
   )
