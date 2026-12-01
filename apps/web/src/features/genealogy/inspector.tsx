@@ -2,7 +2,6 @@
 
 import Link from 'next/link'
 import { Button, LinkButton } from '../../components/button'
-import { Icon } from '../../components/icon'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { formatDateTime } from '../../lib/format'
@@ -17,22 +16,16 @@ const PANEL = 'bg-surface-container-low p-space-sm rounded-xl flex flex-col gap-
 const PANEL_LABEL = 'font-caption text-caption text-secondary uppercase font-semibold'
 
 /**
- * sc_07 position inspector (right column): owner and the link to their record, status, current parents, ownership and
- * status history; "Request change" opens a genealogy change case for this position (SC-08). As the position is now, not at the as-of date.
+ * sc_07 position details (the inspector's body; the explorer puts it in a docked panel from xl and a drawer below):
+ * owner and the link to their record, status, current parents, ownership and status history; "Request change" opens a
+ * genealogy change case for this position (SC-08). As the position is now, not at the as-of date.
  */
-export function PositionInspector({ positionId, onFocus }: { readonly positionId: string; readonly onFocus: (id: string) => void }) {
+export function PositionDetails({ positionId, onFocus }: { readonly positionId: string; readonly onFocus: (id: string) => void }) {
   const { can, readOnly } = useSession()
   const position = useResource<PositionView>(`/v1/positions/${positionId}`)
   const view = position.data
   return (
-    <aside aria-labelledby="inspector-title" className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md flex flex-col gap-space-sm">
-      <div className="flex items-center justify-between gap-space-sm">
-        <div className="flex items-center gap-2">
-          <Icon name="badge" size={20} className="text-primary" />
-          <h2 id="inspector-title" className="font-section-heading text-section-heading font-bold text-on-surface">Position {view?.position_ref ?? ''}</h2>
-        </div>
-        {view !== null && <span className={`${MONO} bg-surface-container px-2 py-0.5 rounded text-secondary font-medium`}>{view.market.code}</span>}
-      </div>
+    <div className="flex flex-col gap-space-sm">
       {position.error !== null && <LoadFailure error={position.error} onRetry={position.reload} section />}
       {position.loading && <LoadingState label="Loading the position" />}
       {view !== null && (
@@ -44,8 +37,8 @@ export function PositionInspector({ positionId, onFocus }: { readonly positionId
               ? <span className="font-body-md text-body-md text-on-surface">No current owner</span>
               : (
                 <div className="flex flex-wrap items-center justify-between gap-space-xs">
-                  <span className="font-body-md text-body-md font-bold text-on-surface">{view.owner.display_name ?? view.owner.external_ref}<span className={`${MONO} text-secondary ml-1.5 font-normal`}>{view.owner.external_ref}</span></span>
-                  {can('participant.read') && <Link className="font-caption text-caption text-primary font-semibold hover:underline" href={`/people/${view.owner.participant_id}`}>Open participant record</Link>}
+                  <span className="font-body-md text-body-md font-bold text-on-surface">{view.owner.display_name ?? view.owner.external_ref}{view.owner.display_name !== null && view.owner.display_name !== view.owner.external_ref && <span className={`${MONO} text-secondary ml-1.5 font-normal`}>{view.owner.external_ref}</span>}</span>
+                  {can('participant.read') && <Link className="inline-flex items-center min-h-8 max-sm:min-h-11 font-caption text-caption text-primary font-semibold hover:underline" href={`/people/${view.owner.participant_id}`}>Open participant record</Link>}
                 </div>
               )}
           </div>
@@ -104,6 +97,6 @@ export function PositionInspector({ positionId, onFocus }: { readonly positionId
           )}
         </>
       )}
-    </aside>
+    </div>
   )
 }

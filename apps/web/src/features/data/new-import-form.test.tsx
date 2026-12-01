@@ -73,6 +73,22 @@ describe('NewImportForm', () => {
     expect(FakeXhr.sent).toHaveLength(0)
   })
 
+  it('clears a field\'s error and its line in the summary as soon as the field is fixed, and the summary when all are', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(withSession(<NewImportForm />, ['import.manage']), apiRoutes())
+    await user.click(screen.getByRole('button', { name: 'Upload and validate' }))
+    expect(screen.getByRole('alert').textContent).toContain('Choose the market.')
+    expect(screen.getAllByText('Choose the market.')).toHaveLength(2) // summary line and the field's own error
+    await user.selectOptions(screen.getByLabelText('Market'), await screen.findByRole('option', { name: 'Germany (DE)' }))
+    expect(screen.queryByText('Choose the market.')).toBeNull()
+    expect(screen.getByLabelText('Market').getAttribute('aria-invalid')).toBeNull()
+    // The other problems are still listed.
+    expect(screen.getByRole('alert').textContent).toContain('Choose the orders CSV file.')
+    await user.upload(screen.getByLabelText('Orders file (orders.csv)'), new File(['a,b\n1,2\n'], 'orders.csv', { type: '' }))
+    expect(screen.getByRole('alert').textContent).not.toContain('Choose the orders CSV file.')
+    expect(screen.getByRole('alert').textContent).toContain('Choose the participants CSV file.')
+  })
+
   it('BUG-026: takes the month as typed in the hinted form and refuses month 13', async () => {
     const user = userEvent.setup()
     renderWithProviders(withSession(<NewImportForm />, ['import.manage']), apiRoutes())

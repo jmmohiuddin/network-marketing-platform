@@ -95,6 +95,8 @@ export function MappingEditor() {
   const mapping = useResource<MappingVersion>(selectedId === null ? null : `/v1/import-mappings/${selectedId}`)
   const batch = useResource<BatchSourceValues>(batchId === null ? null : `/v1/imports/${batchId}/source-values`)
   const [approving, setApproving] = useState(false)
+  // The version this person just saved: the hand-off to whoever approves it (shown until they leave the page).
+  const [justSaved, setJustSaved] = useState<MappingVersion | null>(null)
   // A failed user list only costs the names: it never blocks the mapping.
   const users = useResource<UserView[]>(can('user.manage') ? '/v1/users' : null, { limit: USERS_LIMIT })
   const names = new Map((users.data ?? []).map((user) => [user.id, personLabel(user)]))
@@ -148,6 +150,7 @@ export function MappingEditor() {
 
   function saved(created: MappingVersion) {
     toast({ message: `Version ${created.version} saved as a draft.`, tone: 'success' })
+    setJustSaved(created)
     select(created.id)
     versions.reload()
   }
@@ -162,9 +165,12 @@ export function MappingEditor() {
   return (
     <>
       <PageHeader
+        breadcrumbs={pathname.startsWith('/compliance')
+          ? [{ label: 'Compliance', href: '/compliance' }, { label: 'Import mappings' }]
+          : [{ label: 'Data imports', href: '/imports' }, ...(batchId === null ? [] : [{ label: 'Import batch', href: `/imports/${batchId}` }]), { label: 'Mapping' }]}
         title={`${kind === 'migration' ? 'Migration mapping' : 'Import mapping'}${version === null ? '' : `, version ${version.version}`}`}
         state={version === null ? undefined : <StatusBadge state={version.state} />}
-        summary="Maps your partner codes to the platform's categories. Saving creates a new version; approved versions never change."
+        summary="Tell the platform what each label in your export means. Saving creates a draft that another person approves."
         actions={batchId !== null && can('import.manage') ? <LinkButton href={`/imports/${batchId}`} icon="arrow_back">Back to the import batch</LinkButton> : undefined}
       />
       <div className="flex flex-wrap items-end gap-space-md">
@@ -174,7 +180,7 @@ export function MappingEditor() {
             <Select
               label="Version" value={version?.id ?? ''}
               options={(versions.data ?? []).map((item) => ({ value: item.id, label: `Version ${item.version} (${item.state})` }))}
-              onChange={(event) => select(event.target.value)}
+              onChange={(event) => { setJustSaved(null); select(event.target.value) }}
             />
           </div>
         )}
@@ -185,7 +191,16 @@ export function MappingEditor() {
           </div>
         )}
       </div>
-      {ownDraft && <Banner tone="info">You saved this version, so another user with approval rights must approve it.</Banner>}
+      {justSaved !== null && (
+        <Banner tone="info" title={`Version ${justSaved.version} saved as a draft`}
+          action={batchId !== null && can('import.manage') ? <LinkButton href={`/imports/${batchId}`} icon="arrow_back">Back to the import batch</LinkButton> : undefined}>
+          Someone with approval rights other than you must approve it{batchId === null ? '' : ', then attach it to the batch'}.
+        </Banner>
+      )}
+      {ownDraft && justSaved === null && <Banner tone="info">You saved this version, so another user with approval rights must approve it.</Banner>}
+      {draft !== null && !can('mapping.approve') && justSaved === null && (
+        <Banner tone="info" title="Awaiting approval">A user with approval rights who did not save this version approves it; then it can be attached to a batch.</Banner>
+      )}
       {batch.data !== null && values === null && <Banner tone="info">The batch was rejected, so it has no partner codes to map.</Banner>}
       {batch.data !== null && values !== null && <p className={NOTE}>Showing the partner codes of the selected import batch with their row counts.</p>}
       <MappingForm
@@ -194,7 +209,7 @@ export function MappingEditor() {
         saveVariant={mayApprove ? 'secondary' : 'primary'} onSaved={saved}
         domain={domain} onDomain={(tab) => replace(version?.id ?? null, tab)} kind={kind}
       />
-      {draft !== null && (
+      {draft !== null && can('mapping.approve') && (
         <>
           {/* Room for the fixed approval bar. */}
           <div aria-hidden="true" className="h-12" />

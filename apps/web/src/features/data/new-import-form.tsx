@@ -2,8 +2,8 @@
 
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, type FormEvent } from 'react'
-import { Banner } from '../../components/banner'
 import { Button, LinkButton } from '../../components/button'
+import { Disclosure } from '../../components/disclosure'
 import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
 import { FileDropZone, formatMegabytes } from '../../components/file-drop-zone'
 import { RadioGroup, Select } from '../../components/form-field'
@@ -18,7 +18,7 @@ import { MonthField } from './month-field'
 import { periodErrors } from './period'
 import { uploadForm, type UploadProgress } from './transfer'
 import { IMPORT_FILES, type Batch, type ImportFile, type ImportKind } from './types'
-import { CODE, FactRow, FactRows, NOTE, Panel } from './ui'
+import { CODE, NOTE, Panel } from './ui'
 
 
 const FILE_LABELS: Readonly<Record<ImportFile, string>> = {
@@ -118,12 +118,19 @@ export function NewImportForm() {
   // One key per upload attempt; a changed form is a different request and gets a new key.
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null)
 
+  // A field's error and its line in the summary go as soon as the field is changed: a message about the old value must not outlive it.
+  const clearError = (name: Field | ImportFile) => {
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== name)))
+    setSummary((current) => current.filter((item) => item.fieldId !== fieldId(name)))
+  }
   const setValue = (name: Field, value: string) => {
     setValues((current) => ({ ...current, [name]: value }))
+    clearError(name)
     setIdempotencyKey(null)
   }
   const setFile = (name: ImportFile, chosen: readonly File[]) => {
     setFiles((current) => ({ ...current, [name]: chosen[0] }))
+    if (chosen[0] !== undefined) clearError(name)
     setIdempotencyKey(null)
   }
 
@@ -159,27 +166,16 @@ export function NewImportForm() {
 
   return (
     <>
-      <PageHeader title="Upload export" summary="The three export files of one market and period are checked before any row is stored." />
-      <Banner tone="info" title="Personal data is refused">
-        Files with names, contacts, addresses, identity or bank data are rejected. Participant ids must be pseudonymous.
-      </Banner>
-      <form className="grid grid-cols-1 xl:grid-cols-12 gap-space-md items-start" onSubmit={submit} noValidate>
-        <div className="xl:col-span-12"><ErrorSummary items={summary} /></div>
-        <Panel first title="Export files" icon="inventory_2" meta={limits.data === null ? undefined : `Up to ${formatMegabytes(limits.data.max_file_bytes)} per file`} className="xl:col-span-7">
-          {IMPORT_FILES.map((file) => (
-            <FileDropZone
-              key={file} id={fieldId(file)} label={FILE_LABELS[file]} name={file} extensions={['.csv']} maxBytes={limits.data?.max_file_bytes}
-              error={errors[file]} disabled={busy} onFiles={(chosen) => setFile(file, chosen)}
-            />
-          ))}
-        </Panel>
-        <div className="xl:col-span-5 flex flex-col gap-space-md">
-          <Panel title="Market and period" icon="calendar_month">
-            {mayMigrate && (
-              <RadioGroup legend="Kind of import" name="kind" options={KIND_OPTIONS} value={kind} disabled={busy}
-                onChange={(value) => { setKind(value as ImportKind); setValue('market', '') }} />
-            )}
-            {kind === 'migration' && <p className={NOTE}>Only markets still in implementation are listed.</p>}
+      <PageHeader title="Upload export" summary="Check the three export files of one market and period. Nothing is stored unless they pass." />
+      <form className="flex flex-col gap-space-md max-w-3xl" onSubmit={submit} noValidate>
+        <ErrorSummary items={summary} />
+        <Panel first title="Market and period" icon="calendar_month">
+          {mayMigrate && (
+            <RadioGroup legend="Kind of import" name="kind" options={KIND_OPTIONS} value={kind} disabled={busy}
+              onChange={(value) => { setKind(value as ImportKind); setValue('market', '') }} />
+          )}
+          {kind === 'migration' && <p className={NOTE}>Only markets still in implementation are listed.</p>}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-sm">
             <Select
               id={fieldId('market')} label="Market"
               placeholder={markets.loading ? 'Loading markets…' : 'Choose a market'}
@@ -189,19 +185,32 @@ export function NewImportForm() {
             />
             {month('period_from', 'First month')}
             {month('period_to', 'Last month')}
-            {progress !== null && <Progress progress={progress} />}
-            <div className="pt-space-sm border-t border-surface-container flex items-center justify-end gap-space-xs">
-              <LinkButton href="/imports">Cancel</LinkButton>
-              <Button type="submit" variant="primary" icon="cloud_upload" loading={busy} data-testid="primary-action">Upload and validate</Button>
-            </div>
-          </Panel>
-          <Panel title="Required columns" icon="fact_check">
-            <FactRows label="Required columns">
+          </div>
+        </Panel>
+        <Panel title="Export files" icon="inventory_2" meta={limits.data === null ? undefined : `Up to ${formatMegabytes(limits.data.max_file_bytes)} per file`}>
+          <p className={NOTE}>Files with names, contacts, addresses, identity or bank data are rejected. Participant ids must be pseudonymous.</p>
+          {IMPORT_FILES.map((file) => (
+            <FileDropZone
+              key={file} id={fieldId(file)} label={FILE_LABELS[file]} name={file} extensions={['.csv']} maxBytes={limits.data?.max_file_bytes}
+              error={errors[file]} disabled={busy} onFiles={(chosen) => setFile(file, chosen)}
+            />
+          ))}
+          <Disclosure summary="Required columns" meta="3 files">
+            <ul aria-label="Required columns" className="flex flex-col gap-space-sm">
               {IMPORT_FILES.map((file) => (
-                <FactRow key={file} label={`${file}.csv`} detail={<span className={CODE}>{REQUIRED_COLUMNS[file]}</span>} />
+                <li key={file} className="flex flex-col gap-0.5">
+                  <span className="font-body-sm text-body-sm font-medium text-on-surface">{file}.csv</span>
+                  <span className={`${CODE} text-secondary`}>{REQUIRED_COLUMNS[file]}</span>
+                </li>
               ))}
-            </FactRows>
-          </Panel>
+            </ul>
+          </Disclosure>
+        </Panel>
+        {progress !== null && <Progress progress={progress} />}
+        {/* On a phone the action stays in reach while the files are chosen above it. */}
+        <div className="flex items-center justify-end gap-space-xs max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-space-md max-sm:px-space-md max-sm:py-space-sm max-sm:bg-surface-container-lowest max-sm:border-t max-sm:border-outline-variant">
+          <LinkButton href="/imports">Cancel</LinkButton>
+          <Button type="submit" variant="primary" icon="cloud_upload" loading={busy} data-testid="primary-action">Upload and validate</Button>
         </div>
       </form>
     </>

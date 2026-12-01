@@ -253,10 +253,22 @@ describe('SC-09 Holds and Balances', () => {
     expect(card.textContent).toContain('earnings balance owed by the tenant')
   })
 
-  it('hides the Balances tab without ledger.read', async () => {
+  it('leaves the Balances section out of the Payouts tab without ledger.read', async () => {
+    navigation.search = 'tab=balances'
     renderAs(READER, <ParticipantRecord participantId="p1" />, routes())
-    expect(await screen.findByRole('tab', { name: 'Banking' })).toBeTruthy()
-    expect(screen.queryByRole('tab', { name: 'Balances' })).toBeNull()
+    expect(await screen.findByTestId('banking')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Payouts', selected: true })).toBeTruthy()
+    expect(screen.queryByTestId('balances')).toBeNull()
+    expect(within(screen.getByRole('navigation', { name: 'Payout sections' })).queryByRole('link', { name: 'Balances' })).toBeNull()
+  })
+
+  it('shows banking, tax, holds and balances as sections of one Payouts tab, reached by their old ?tab= ids', async () => {
+    navigation.search = 'tab=tax'
+    renderAs(FINANCE, <ParticipantRecord participantId="p1" />, routes({ 'GET /v1/payees/p1/balances': () => ok([]) }))
+    expect(await screen.findByTestId('tax')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Payouts', selected: true })).toBeTruthy()
+    for (const id of ['banking', 'holds', 'balances']) expect(screen.getByTestId(id)).toBeTruthy()
+    expect(within(screen.getByRole('navigation', { name: 'Payout sections' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Banking', 'Tax', 'Holds', 'Balances'])
   })
 
   it('says so when no balance is visible (404)', async () => {

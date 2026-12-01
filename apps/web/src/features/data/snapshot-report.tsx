@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState, type ReactNode } from 'react'
 import { Banner } from '../../components/banner'
 import { Button, LinkButton } from '../../components/button'
+import { Disclosure } from '../../components/disclosure'
 import { FigureCard } from '../../components/figure-card'
 import { Icon } from '../../components/icon'
 import { PageHeader } from '../../components/page-header'
@@ -21,7 +22,7 @@ import { inBreakdown, ReportBreakdown } from './report-breakdowns'
 import { CompareSection, PeriodFilters, TrendSection, type PeriodChoice } from './period-views'
 import type { DataQuality, Figure, PeriodResult, ReportCode, SnapshotDetail } from './types'
 import { useResource } from '../../lib/use-resource'
-import { Facts, LIST, NOTE, ScopeStrip, SECTION_HEADING } from './ui'
+import { Facts, LIST, NOTE, SECTION_HEADING } from './ui'
 
 const TABS_ID = 'report'
 
@@ -29,6 +30,8 @@ export const rowsHref = (snapshotId: string, figureId: string) =>
   `/compliance/snapshots/${snapshotId}/rows?figure=${encodeURIComponent(figureId)}`
 
 export interface SnapshotFigureProps {
+  /** Facts every figure of the period shares (population, method, version): said once above the cards, not on each. */
+  readonly shared?: readonly ('population' | 'method' | 'method_version')[]
   readonly snapshotId: string
   readonly figure: Figure
   readonly code?: ReportCode
@@ -36,7 +39,7 @@ export interface SnapshotFigureProps {
 }
 
 /** sc_10 l.88 figure card with method (UI-04): value, components, population, method and the rows behind it. */
-export function SnapshotFigure({ snapshotId, figure, code, first }: SnapshotFigureProps) {
+export function SnapshotFigure({ snapshotId, figure, code, first, shared = [] }: SnapshotFigureProps) {
   const population = `${figure.population ?? '—'}${figure.population_count === null ? '' : ` (${integer(figure.population_count)})`}`
   return (
     <FigureCard
@@ -49,13 +52,13 @@ export function SnapshotFigure({ snapshotId, figure, code, first }: SnapshotFigu
       facts={[
         ...(figure.numerator === null ? [] : [{ term: 'Numerator', detail: integer(figure.numerator) }]),
         ...(figure.denominator === null ? [] : [{ term: 'Denominator', detail: integer(figure.denominator) }]),
-        { term: 'Population', detail: population },
-        { term: 'Method', detail: figure.method ?? '—' },
-        { term: 'Method version', detail: <span className="font-data-mono-sm text-data-mono-sm">{figure.method_version ?? '—'}</span> },
+        ...(shared.includes('population') ? [] : [{ term: 'Population', detail: population }]),
+        ...(shared.includes('method') ? [] : [{ term: 'Method', detail: figure.method ?? '—' }]),
+        ...(shared.includes('method_version') ? [] : [{ term: 'Method version', detail: <span className="font-data-mono-sm text-data-mono-sm">{figure.method_version ?? '—'}</span> }]),
       ]}
       action={(
-        <Link href={rowsHref(snapshotId, figure.id)} className="self-start text-primary hover:underline font-semibold font-body-sm text-body-sm inline-flex items-center gap-1">
-          Open the rows behind this figure
+        <Link href={rowsHref(snapshotId, figure.id)} aria-label={`Rows behind ${figureLabel(figure.key)}`} className="self-start text-primary hover:underline font-semibold font-body-sm text-body-sm inline-flex items-center gap-1 min-h-6 max-sm:min-h-11">
+          Rows behind this figure
           <Icon name="arrow_forward" size={16} />
         </Link>
       )}
@@ -73,18 +76,40 @@ function populationSentence(result: PeriodResult): string | null {
   return `Population: ${integer(count)} participants of an earning type enrolled by the year end${zero}.`
 }
 
+/** The value a fact has on every card, or undefined when the cards differ (then each card keeps its own). */
+function sharedFacts(cards: readonly Figure[]): readonly ('population' | 'method' | 'method_version')[] {
+  if (cards.length < 2) return []
+  const same = (pick: (figure: Figure) => unknown) => cards.every((figure) => pick(figure) === pick(cards[0]!))
+  return [
+    ...(same((figure) => `${figure.population}|${figure.population_count}`) ? ['population' as const] : []),
+    ...(same((figure) => figure.method) ? ['method' as const] : []),
+    ...(same((figure) => figure.method_version) ? ['method_version' as const] : []),
+  ]
+}
+
 function PeriodSection({ snapshotId, result }: { readonly snapshotId: string; readonly result: PeriodResult }) {
   const population = populationSentence(result)
   const title = `${result.report} · ${result.period}`
   const cards = result.figures.filter((figure) => !inBreakdown(result.report, figure.key))
+  const shared = sharedFacts(cards)
+  const first = cards[0]
   return (
     <section className="flex flex-col gap-space-sm" aria-label={title}>
       <h2 className={`${SECTION_HEADING} flex flex-wrap items-center gap-space-xs`}>{title} {result.partial && <StatusBadge state="stale" label="Partial year, not publishable" />}</h2>
       {population !== null && <p className="font-body-sm text-body-sm text-on-surface">{population}</p>}
       {result.notes.length > 0 && <ul className={`${LIST} ${NOTE}`} aria-label="Notes">{result.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
       <ReportBreakdown result={result} rowsHref={(figureId) => rowsHref(snapshotId, figureId)} />
+      {first !== undefined && shared.length > 0 && (
+        <Disclosure summary="How these figures are computed" meta={shared.includes('method_version') ? first.method_version ?? undefined : undefined}>
+          <Facts items={[
+            ...(shared.includes('population') ? [['Population', `${first.population ?? '—'}${first.population_count === null ? '' : ` (${integer(first.population_count)})`}`] as const] : []),
+            ...(shared.includes('method') ? [['Method', first.method ?? '—'] as const] : []),
+            ...(shared.includes('method_version') ? [['Method version', <span key="v" className="font-data-mono-sm text-data-mono-sm">{first.method_version ?? '—'}</span>] as const] : []),
+          ]} />
+        </Disclosure>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
-        {cards.map((figure, index) => <SnapshotFigure key={figure.id} snapshotId={snapshotId} figure={figure} code={result.report} first={index === 0} />)}
+        {cards.map((figure, index) => <SnapshotFigure key={figure.id} snapshotId={snapshotId} figure={figure} code={result.report} first={index === 0} shared={shared} />)}
       </div>
       {result.omitted.length > 0 && (
         <div className="bg-surface-container-lowest rounded border border-outline-variant p-space-md flex flex-col gap-space-xs">
@@ -98,16 +123,12 @@ function PeriodSection({ snapshotId, result }: { readonly snapshotId: string; re
   )
 }
 
-/** sc_10 l.372 docked "method" inspector: what the snapshot was computed from. */
-function MethodPanel({ snapshot, report, notice }: { readonly snapshot: SnapshotDetail; readonly report: ReportCode; readonly notice: ReactNode }) {
+/** What the snapshot was computed from, in one disclosure: the report, the method, the mapping and the batches. */
+function InputsDisclosure({ snapshot, report }: { readonly snapshot: SnapshotDetail; readonly report: ReportCode }) {
   const versions = snapshot.input_mapping_versions.map((version) => `v${version}`).join(', ') || '—'
   return (
-    <section aria-label="Method and inputs" className="rounded bg-surface-container-lowest border border-outline-variant shadow-sm overflow-hidden">
-      <div className="bg-surface-container-low px-space-md py-space-sm border-b border-outline-variant flex items-center gap-1.5">
-        <Icon name="menu_book" size={18} className="text-primary" />
-        <h2 className={SECTION_HEADING}>Method and inputs</h2>
-      </div>
-      <div className="p-space-md flex flex-col gap-space-md">
+    <section aria-label="Method and inputs">
+      <Disclosure summary={`Inputs: mapping ${versions} · method ${snapshot.method_version} · ${countLabel(snapshot.input_batch_ids.length, 'loaded batch', 'loaded batches')}`}>
         <Facts
           items={[
             ['Report', `${report} ${REPORT_NAMES[report]}`],
@@ -117,8 +138,7 @@ function MethodPanel({ snapshot, report, notice }: { readonly snapshot: Snapshot
             ['Created', dateTime(snapshot.created_at)],
           ]}
         />
-        {notice}
-      </div>
+      </Disclosure>
     </section>
   )
 }
@@ -186,33 +206,31 @@ export function SnapshotReport({ snapshotId }: { readonly snapshotId: string }) 
   }
   const monthly = results.length > 1 && results.every((result) => result.period_kind === 'month')
   const warnings = qualityWarnings(snapshot.input_data_quality)
-  const versions = snapshot.input_mapping_versions.map((version) => `v${version}`).join(', ') || '—'
   const showFigures = snapshot.state === 'ready' || snapshot.state === 'outdated'
   const range = periodRange(snapshot.period_from, snapshot.period_to)
   const mayCreate = !readOnly && can('snapshot.create')
   const openCreate = () => setCreating({ market: snapshot.market.code, period_from: snapshot.period_from, period_to: snapshot.period_to })
   const recreate = mayCreate ? <Button onClick={openCreate}>Create a new snapshot</Button> : <LinkButton href={SNAPSHOTS_PATH}>All snapshots</LinkButton>
   const notice = showFigures && typeof meta.notice === 'string'
-    ? <Banner tone="info">{meta.notice} They are indicators for a compliance reviewer, not findings that a plan is lawful or unlawful.</Banner>
+    ? <p className={NOTE}>{meta.notice} They are indicators for a compliance reviewer, not findings that a plan is lawful or unlawful.</p>
     : null
   return (
     <>
       <PageHeader
-        title={`Snapshot · ${marketName(snapshot.market)} · ${range}`}
+        title={`${marketName(snapshot.market)} · ${range}`}
         state={<StatusBadge state={snapshot.state} />}
         breadcrumbs={[{ label: 'Compliance', href: '/compliance' }, { label: 'Snapshots', href: SNAPSHOTS_PATH }, { label: `${snapshot.market.code} · ${range}` }]}
-        summary={`Method ${snapshot.method_version} · mapping ${versions} · ${countLabel(snapshot.input_batch_ids.length, 'loaded batch', 'loaded batches')} · created ${dateTime(snapshot.created_at)}`}
+        summary={`Compliance snapshot, computed ${dateTime(snapshot.created_at)}`}
         actions={<>
           <LinkButton href={SNAPSHOTS_PATH} icon="history_edu">All snapshots</LinkButton>
           {mayCreate && <Button variant="primary" icon="add_task" onClick={openCreate} data-testid="primary-action">Create snapshot</Button>}
         </>}
       />
-      <ScopeStrip items={[['Market', marketName(snapshot.market)], ['Period', range], ['Mapping', versions], ['Method', snapshot.method_version]]} />
       <StateBanner snapshot={snapshot} recreate={recreate} />
       {showFigures && warnings.length > 0 && (
-        <Banner tone="warning" title="Data-quality warnings">
-          <ul className={LIST}>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-        </Banner>
+        <Disclosure summary="Data-quality notes" meta={String(warnings.length)}>
+          <ul className={`${LIST} ${NOTE}`}>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+        </Disclosure>
       )}
       {showFigures && report !== undefined && (
         <div className="flex flex-col">
@@ -220,11 +238,11 @@ export function SnapshotReport({ snapshotId }: { readonly snapshotId: string }) 
           <Tabs
             label="Reports" idPrefix={TABS_ID} selected={report}
             tabs={snapshot.reports.map((code) => ({ id: code, label: `${code} ${REPORT_NAMES[code]}` }))}
-            onSelect={(id) => router.replace(`${pathname}?report=${id}`)}
+            onSelect={(id) => router.replace(`${pathname}?report=${id}`)} phoneSelect
           />
           <TabPanel idPrefix={TABS_ID} tabId={report}>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
-              <div className="lg:col-span-8 flex flex-col gap-space-md">
+            <div className="flex flex-col gap-space-md">
+              <div className="flex flex-col gap-space-md">
                 {results.length === 0 || period === null
                   ? <p className={NOTE}>This report has no period with data in the snapshot's range.</p>
                   : (
@@ -236,9 +254,8 @@ export function SnapshotReport({ snapshotId }: { readonly snapshotId: string }) 
                     </>
                   )}
               </div>
-              <div className="lg:col-span-4">
-                <MethodPanel snapshot={snapshot} report={report} notice={notice} />
-              </div>
+              <InputsDisclosure snapshot={snapshot} report={report} />
+              {notice}
             </div>
           </TabPanel>
         </div>

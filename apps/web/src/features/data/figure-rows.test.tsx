@@ -30,7 +30,7 @@ describe('FigureRows', () => {
     const user = userEvent.setup()
     const fetchMock = fetchRoutes(['GET', ROWS_PATH, () => json(200, PAGE)])
     renderWithProviders(withSession(<FigureRows snapshotId="s1" />, ['compliance.read']), fetchMock)
-    expect(await screen.findByRole('heading', { name: 'R1 Retail-customer share · Customer share of net sales · 2025-01' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Customer share of net sales · 2025-01' })).toBeTruthy()
     expect(screen.getByRole('table', { name: '1 orders in the numerator set' })).toBeTruthy()
     const definition = screen.getByRole('region', { name: 'Definition' })
     expect(within(definition).getAllByText('16,000').length).toBeGreaterThan(0)

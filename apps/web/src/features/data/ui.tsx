@@ -126,3 +126,32 @@ export function ScopeStrip({ items }: { readonly items: readonly (readonly [stri
     </dl>
   )
 }
+
+export interface AttentionItem {
+  readonly key: string
+  /** What is the matter, with its count ("1 mapping version awaits approval"). */
+  readonly text: ReactNode
+  /** The one step that deals with it (a link or a button). */
+  readonly action?: ReactNode
+}
+
+/**
+ * "Needs attention": only what needs someone, each with its step, in one amber row at the top of a page. Draws nothing
+ * when the list is empty, so a healthy page opens on its content.
+ */
+export function AttentionRow({ items }: { readonly items: readonly AttentionItem[] }) {
+  if (items.length === 0) return null
+  return (
+    <section aria-label="Needs attention" className="flex flex-col gap-space-xs px-space-md py-space-sm rounded-lg border bg-amber-50 border-amber-300">
+      <h2 className="flex items-center gap-space-xs font-section-heading text-section-heading text-amber-900"><Icon name="flag" size={18} />Needs attention</h2>
+      <ul className="flex flex-col gap-y-space-xxs">
+        {items.map((item) => (
+          <li key={item.key} className="flex flex-wrap items-center gap-x-space-sm font-body-md text-body-md text-on-surface">
+            <span>{item.text}</span>
+            {item.action}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

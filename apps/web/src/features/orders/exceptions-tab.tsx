@@ -5,7 +5,7 @@ import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { DataTable } from '../../components/data-table'
-import { Select } from '../../components/form-field'
+import { SegmentedControl } from '../../components/segmented-control'
 import { StatusBadge } from '../../components/status-badge'
 import { NotAvailable } from '../../components/states'
 import { useToast } from '../../components/toast'
@@ -14,6 +14,8 @@ import { formatDateTime } from '../../lib/format'
 import { errorMessage, isNotAvailable } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { tableError, usePagedList } from '../admin/resource'
+import { NOTE } from '../admin/ui'
+import { pageBar } from '../people/ui'
 import { HOLD_LABELS, refusalText, sourceText } from './format'
 import { useConnectorNames } from './order-inspector'
 import type { InboundEvent } from './types'
@@ -56,15 +58,16 @@ function Queue({ state }: { readonly state: string }) {
       <DataTable
         caption="Inbound exception queue"
         columns={[
-          { key: 'received', header: 'Received', cell: (row) => formatDateTime(row.received_at) },
-          { key: 'source', header: 'Source', cell: (row) => <span className="font-data-mono-sm text-data-mono-sm break-all">{sourceText(row.source, connectorNames)}</span> },
-          { key: 'key', header: 'Natural key', cell: (row) => <span className="font-data-mono-sm text-data-mono-sm break-all">{row.idempotency_key}</span> },
+          // The reason leads: it is what the person has to act on (the card's title on a phone).
           { key: 'reason', header: 'Reason', cell: reasonOf },
+          { key: 'source', header: 'Source', cell: (row) => <span className="font-data-mono-sm text-data-mono-sm break-all">{sourceText(row.source, connectorNames)}</span> },
+          { key: 'key', header: 'Source reference', cell: (row) => <span className="font-data-mono-sm text-data-mono-sm break-all">{row.idempotency_key}</span> },
+          { key: 'received', header: 'Received', cell: (row) => formatDateTime(row.received_at) },
           { key: 'attempts', header: 'Attempts', align: 'end', cell: (row) => row.attempts },
           { key: 'state', header: 'State', cell: (row) => <StatusBadge state={row.state} /> },
           ...(canRetry && state === 'held' ? [{
-            key: 'action', header: 'Action', cell: (row: InboundEvent) => (
-              <Button size="sm" icon="replay" aria-label={`Retry ${row.idempotency_key}`} loading={busy === row.id} onClick={() => retry(row)}>Retry</Button>
+            key: 'action', header: 'Action', phone: 'footer' as const, cell: (row: InboundEvent) => (
+              <Button icon="replay" aria-label={`Retry ${row.idempotency_key}`} loading={busy === row.id} onClick={() => retry(row)}>Retry</Button>
             ),
           }] : []),
         ]}
@@ -72,8 +75,8 @@ function Queue({ state }: { readonly state: string }) {
         rowKey={(row) => row.id}
         loading={list.loading}
         error={tableError(list)}
-        empty={{ title: state === 'held' ? 'Nothing is held' : 'Nothing was rejected' }}
-        pagination={list.pagination}
+        empty={{ title: state === 'held' ? 'Nothing is held' : 'Nothing was rejected', icon: 'task_alt', description: state === 'held' ? 'No inbound order or event is waiting for missing data.' : undefined }}
+        pagination={pageBar(list)}
       />
     </div>
   )
@@ -84,9 +87,8 @@ export function ExceptionsTab() {
   const [state, setState] = useState('held')
   return (
     <div className="flex flex-col gap-space-md">
-      <div className="max-w-xs">
-        <Select label="Show" value={state} options={STATES} onChange={(event) => setState(event.target.value)} />
-      </div>
+      <p className={NOTE}>Inbound orders and events that could not be recorded yet.</p>
+      <SegmentedControl label="Show" options={STATES} value={state} onChange={setState} />
       <Queue key={state} state={state} />
     </div>
   )
