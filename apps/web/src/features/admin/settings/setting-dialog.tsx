@@ -13,6 +13,7 @@ export type SettingKey =
   | 'compliance.late_order_day'
   | 'compliance.personal_share_flag'
   | 'privacy.breach_contacts'
+  | 'runs.exception_thresholds'
 
 /** What an editor hands over on Save: the value to store, or the field errors to show. */
 export interface BuiltValue {

@@ -23,7 +23,7 @@ export interface GroupDef {
 
 /** The groups in the order the page shows them; the h2 names are the ones the page has always used. */
 export const GROUPS: readonly GroupDef[] = [
-  { id: 'money', titleId: 'money-title', title: 'Money policies', note: 'How amounts are rounded, and the notice before a plan version activates.' },
+  { id: 'money', titleId: 'money-title', title: 'Money policies', note: 'How amounts are rounded, how large a result line may be before its review stops on it, and the notice before a plan version activates.' },
   { id: 'operations', titleId: 'operations-title', title: 'Participants, orders and integrations', note: 'How enrolments, orders and storefront syncs are handled. The product ships no default value for any of them.' },
   { id: 'payouts', titleId: 'payouts-title', title: 'Payouts, adjustments and write-offs', note: 'Rules for paying out earnings balances, manual adjustments and write-offs. The product ships no default value; each change waits for a Finance approver where marked.', testId: 'payout-policies' },
   { id: 'thresholds', titleId: 'thresholds-title', title: 'Compliance thresholds', note: 'The values the compliance reports apply. The product ships no default values. Reports leave out the matching indicator until a value is set; agree each value with your compliance adviser or counsel.' },
@@ -74,6 +74,13 @@ export const ROWS: readonly RowDef[] = [
     description: 'Days of notice before a new plan version activates (BR-PLN-04).',
     whenUnset: 'No notice period is recorded. The product ships none.',
     show: policy('plan.activation_notice_days'),
+  },
+  // D-B3-11: Periods tells the reviewer "no large-line threshold is set"; this is where it is set (the value read by run review).
+  {
+    key: 'runs.exception_thresholds', group: 'money', edit: 'setting', title: 'Large result-line threshold',
+    description: 'A calculation result line at or above this amount is a blocking review exception, in the minor units of the market currency.',
+    whenUnset: 'Result lines are not checked for size: run review says the large-line check is not configured.',
+    show: (value: { readonly large_line_minor: string }) => `${volume(value.large_line_minor)} (minor units of the currency)`,
   },
   // D-B5-20 / D-B2-08: the DPO approves; the visibility policy has a platform safe default.
   {

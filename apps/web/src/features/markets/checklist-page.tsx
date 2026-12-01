@@ -185,7 +185,7 @@ export function ChecklistPage({ marketId }: { readonly marketId: string }) {
     if (filter !== null && filter !== 'all') setFilter('all')
     window.requestAnimationFrame(() => {
       const button = document.getElementById(`gate-${item}`)
-      button?.scrollIntoView({ block: 'center' })
+      button?.scrollIntoView?.({ block: 'center' })
       button?.focus()
     })
   }

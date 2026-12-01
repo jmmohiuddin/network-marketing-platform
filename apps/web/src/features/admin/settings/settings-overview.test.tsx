@@ -159,6 +159,35 @@ describe('changing a setting from the header', () => {
   })
 })
 
+describe('the large result-line threshold (runs.exception_thresholds)', () => {
+  it('can be set where Periods tells the reviewer it is missing, with If-Match and a reason', async () => {
+    const user = userEvent.setup()
+    const fetchMock = fetchByRoute({
+      'GET /v1/settings': () => json(200, {
+        data: { version: 3, effective_from: '2026-11-01T00:00:00.000Z', values: { 'runs.exception_thresholds': { value: null, value_since: null }, 'money.rounding_mode': { value: null, value_since: null } } },
+        meta: { latest_version: 3 },
+      }),
+      'GET /v1/setting-change-requests': empty,
+      'GET /v1/settings/versions': empty,
+      'PUT /v1/settings/runs.exception_thresholds': () => json(200, { data: { key: 'runs.exception_thresholds', version: 4 }, meta: {} }),
+    })
+    renderAs(ADMIN, <SettingsPage />, fetchMock)
+    const row = (await screen.findByRole('heading', { name: 'Large result-line threshold' })).closest('li')!
+    expect(within(row).getByText('Result lines are not checked for size: run review says the large-line check is not configured.')).toBeTruthy()
+    await user.click(within(row).getByRole('button', { name: 'Change large result-line threshold' }))
+    const dialog = screen.getByRole('dialog', { name: 'Change large result-line threshold' })
+    await user.click(within(dialog).getByRole('button', { name: 'Save change' }))
+    expect(within(dialog).getByRole('alert').textContent).toContain('Enter the amount.')
+    await user.type(within(dialog).getByLabelText('Amount from which a result line is a large line'), '5000000')
+    await user.type(within(dialog).getByLabelText('Reason for the change'), 'Review lines above 50,000')
+    await user.click(within(dialog).getByRole('button', { name: 'Save change' }))
+    await screen.findByText('Large result-line threshold saved. It applies from now on.')
+    const call = fetchMock.mock.calls.find(([url, init]) => String(url) === '/v1/settings/runs.exception_thresholds' && init?.method === 'PUT')!
+    expect(JSON.parse(String(call[1]!.body))).toEqual({ value: { large_line_minor: '5000000' }, reason: 'Review lines above 50,000' })
+    expect(new Headers(call[1]!.headers).get('If-Match')).toBe('"3"')
+  })
+})
+
 describe('setting rows model', () => {
   const entries = (values: Record<string, unknown>): Record<string, SettingEntry> => Object.fromEntries(
     ROWS.map((row) => [row.key, { value: values[row.key] ?? null, value_since: null }]),
@@ -175,10 +204,10 @@ describe('setting rows model', () => {
 
   it('counts only live rows and never offers a retired one for change', () => {
     const { live, retired } = shownRows(entries({ 'money.rounding_mode': 'half_up' }))
-    expect(live).toHaveLength(27)
+    expect(live).toHaveLength(28)
     expect(retired.map((row) => row.def.key).sort()).toEqual(['genealogy.placement_width', 'money.clawback_policy', 'orders.crediting_event'])
     expect(retired.every((row) => row.def.edit === undefined)).toBe(true)
-    expect(countRows(live, new Set())).toEqual({ total: 27, unset: 26, blocking: 9, set: 1, waiting: 0 })
+    expect(countRows(live, new Set())).toEqual({ total: 28, unset: 27, blocking: 9, set: 1, waiting: 0 })
   })
 
   it('filters by words, by state and by waiting approval', () => {

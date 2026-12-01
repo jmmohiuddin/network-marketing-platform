@@ -28,7 +28,7 @@ import type { SettingKey } from './setting-dialog'
 import { approverShort, ContactCard, SettingRow } from './setting-row'
 import { countRows, GROUPS, matchesRow, SHOW_FILTERS, showOptions, shownRows, statusSentence, type RowDef, type ShowFilter, type ShownRow } from './setting-rows'
 import { SettingsGroup } from './settings-group'
-import { ActivePvDialog, LateOrderDayDialog, PersonalShareDialog, RankThresholdsDialog, type PersonalShare } from './threshold-dialogs'
+import { ActivePvDialog, LargeLineDialog, LateOrderDayDialog, PersonalShareDialog, RankThresholdsDialog, type PersonalShare } from './threshold-dialogs'
 import type { ChangeRequest, SettingEntry, SettingsView } from './types'
 import { VersionDialog } from './version-dialog'
 import { DiffDrawer, VersionsSection } from './versions-section'
@@ -132,6 +132,7 @@ function nowText(key: SettingKey, value: unknown): string | null {
       const count = (value as readonly unknown[]).length
       return `${count} ${count === 1 ? 'contact' : 'contacts'}`
     }
+    case 'runs.exception_thresholds': return volume((value as { large_line_minor: string }).large_line_minor)
   }
 }
 
@@ -166,7 +167,7 @@ function PolicySettings({ types, agreements }: { readonly types: boolean; readon
       const id = window.location.hash.slice(1)
       if (!id.startsWith(`${ID_PREFIX}-`)) return
       setExpanded((current) => new Set(current).add(id))
-      window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView())
+      window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.())
     }
     reveal()
     window.addEventListener('hashchange', reveal)
@@ -328,6 +329,7 @@ function PolicySettings({ types, agreements }: { readonly types: boolean; readon
       {editing?.kind === 'version' && <VersionDialog keys={[editing.key]} initialKey={editing.key} values={values} latestVersion={latestVersion} onClose={dialog.onClose} onSaved={refresh} />}
       {editing?.kind === 'setting' && editing.key === 'compliance.active_pv_minor' && <ActivePvDialog {...dialog} title="Active earner threshold" now={nowText(editing.key, entry(editing.key)?.value)} current={entry(editing.key)?.value as string | null} />}
       {editing?.kind === 'setting' && editing.key === 'compliance.rank_thresholds_pv_minor' && <RankThresholdsDialog {...dialog} title="Rank thresholds" now={nowText(editing.key, entry(editing.key)?.value)} current={entry(editing.key)?.value as Record<string, string> | null} />}
+      {editing?.kind === 'setting' && editing.key === 'runs.exception_thresholds' && <LargeLineDialog {...dialog} title="Large result-line threshold" now={nowText(editing.key, entry(editing.key)?.value)} current={entry(editing.key)?.value as { large_line_minor: string } | null} />}
       {editing?.kind === 'setting' && editing.key === 'compliance.late_order_day' && <LateOrderDayDialog {...dialog} title="Late-order day" now={nowText(editing.key, entry(editing.key)?.value)} current={entry(editing.key)?.value as number | null} />}
       {editing?.kind === 'setting' && editing.key === 'compliance.personal_share_flag' && <PersonalShareDialog {...dialog} title="Personal-use flag" now={nowText(editing.key, entry(editing.key)?.value)} current={entry(editing.key)?.value as PersonalShare | null} />}
       {editing?.kind === 'setting' && editing.key === 'privacy.breach_contacts' && <BreachContactsDialog {...dialog} title="Breach-notification contacts" now={nowText(editing.key, entry(editing.key)?.value)} current={contactList} />}
