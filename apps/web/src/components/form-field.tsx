@@ -13,7 +13,7 @@ export const TEXTAREA_CLASS = 'w-full max-sm:text-base px-3 py-2 rounded bg-surf
 export const LABEL_CLASS = 'font-caption text-caption uppercase tracking-wider text-secondary font-medium'
 const SELECT_CLASS = 'w-full h-9 max-sm:h-11 max-sm:text-base px-space-sm rounded bg-surface-bright border border-outline-variant font-body-sm text-body-sm text-on-surface cursor-pointer focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary aria-[invalid=true]:border-error aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-error disabled:opacity-60'
 const HELPER_CLASS = 'font-caption text-caption text-secondary'
-const CHOICE_CLASS = 'mt-px h-5 w-5 shrink-0 accent-primary cursor-pointer disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+const CHOICE_CLASS = 'h-6 w-6 shrink-0 -mt-0.5 accent-primary cursor-pointer disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
 export interface FieldLabelProps {
   readonly label: string

@@ -21,13 +21,13 @@ export function FilterChips({ chips, onClear }: { readonly chips: readonly Filte
         {chips.map((chip) => (
           <li key={chip.key} className="inline-flex items-center gap-1 bg-surface-container text-on-surface px-space-xs py-0.5 rounded text-caption font-caption">
             {chip.label}
-            <button type="button" className="material-symbols-outlined text-[14px] leading-none rounded hover:text-error focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Remove filter: ${chip.label}`} title={`Remove filter: ${chip.label}`} onClick={chip.onRemove}>
+            <button type="button" className="material-symbols-outlined !w-6 !h-6 inline-flex items-center justify-center text-[14px] leading-none rounded hover:text-error focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Remove filter: ${chip.label}`} title={`Remove filter: ${chip.label}`} onClick={chip.onRemove}>
               close
             </button>
           </li>
         ))}
       </ul>
-      <button type="button" className="text-primary font-caption text-caption hover:underline ml-1 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={onClear}>Clear all filters</button>
+      <button type="button" className="inline-flex items-center min-h-6 text-primary font-caption text-caption hover:underline ml-1 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" onClick={onClear}>Clear all filters</button>
     </div>
   )
 }

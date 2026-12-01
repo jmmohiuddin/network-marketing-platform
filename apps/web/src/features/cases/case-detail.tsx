@@ -288,7 +288,7 @@ export function CaseDetailPage({ caseId }: { readonly caseId: string }) {
   if (detail.data === null) return <LoadingState label="Loading the case" />
   const info = caseTypeInfo(detail.data.type)
   if (info === undefined) return <NotAvailable />
-  return <CaseView record={detail.data} info={info} reload={detail.reload} focusEvidence={focusEvidence} />
+  return <CaseView record={detail.data} info={info} reload={detail.refresh ?? detail.reload} focusEvidence={focusEvidence} />
 }
 
 function CaseView({ record, info, reload, focusEvidence }: { readonly record: CaseDetail; readonly info: CaseTypeInfo; readonly reload: () => void; readonly focusEvidence: { current: boolean } }) {

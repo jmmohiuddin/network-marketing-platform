@@ -15,6 +15,8 @@ export interface Resource<T> {
   readonly loading: boolean
   /** Loads again from scratch (Retry, or after a change made on the page). */
   readonly reload: () => void
+  /** Loads again and keeps showing the current answer meanwhile: a page that changed itself should not flash. */
+  readonly refresh?: () => void
 }
 
 interface Answer<T> {
@@ -62,11 +64,14 @@ export function useResource<T>(path: string | null, query?: Query, pollWhile?: (
     setRound((value) => value + 1)
   }, [])
 
+  const refresh = useCallback(() => setRound((value) => value + 1), [])
+
   return {
     data: current?.data ?? null,
     meta: current?.meta ?? {},
     error: current?.error ?? null,
     loading: key !== null && current === null,
     reload,
+    refresh,
   }
 }

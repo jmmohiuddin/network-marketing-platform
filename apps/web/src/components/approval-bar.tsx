@@ -22,7 +22,7 @@ export interface ApprovalBarProps {
 export function ApprovalBar({ preparedBy, preparedAt, blockedReason, approvers, summary, actions }: ApprovalBarProps) {
   return (
     <section aria-label="Approval" className="fixed bottom-0 left-0 lg:left-14 xl:left-52 right-0 bg-surface-container-lowest border-t border-outline-variant shadow-xl z-30 px-space-md py-2 md:py-2.5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-space-xs md:gap-space-sm pb-safe">
-      <div className="flex items-center gap-2">
+      <div className={`items-center gap-2 ${blockedReason === undefined ? 'hidden sm:flex' : 'flex'}`}>
         <span className="h-7 w-7 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-fixed"><Icon name="draw" size={16} /></span>
         <div className="flex flex-col text-left leading-tight">
           <div className="flex items-center gap-1.5">

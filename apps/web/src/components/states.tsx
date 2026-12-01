@@ -54,13 +54,15 @@ export interface ErrorStateProps {
   readonly onRetry?: () => void
   /** Inside a page that has its own heading and primary action: an h2 and a secondary button. */
   readonly section?: boolean
+  /** Inside a container that is already a card (a card page): no card of its own. */
+  readonly plain?: boolean
 }
 
 /** Blocking error: the page or section could not be loaded. */
-export function ErrorState({ message, onRetry, section = false }: ErrorStateProps) {
+export function ErrorState({ message, onRetry, section = false, plain = false }: ErrorStateProps) {
   const Heading = section ? 'h2' : 'h1'
   return (
-    <div className={`${CARD} ${BLOCK}`} role="alert">
+    <div className={plain ? BLOCK : `${CARD} ${BLOCK}`} role="alert">
       <span className="p-2 rounded bg-error-container text-on-error-container flex items-center justify-center"><Icon name="error" size={24} /></span>
       <Heading className="font-section-heading text-section-heading text-on-surface">{section ? 'This section could not be loaded' : 'This page could not be loaded'}</Heading>
       <p className="font-body-sm text-body-sm text-secondary">{message}</p>
