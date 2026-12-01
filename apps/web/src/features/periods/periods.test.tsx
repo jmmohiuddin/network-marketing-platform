@@ -81,7 +81,10 @@ describe('period groups and short names', () => {
     const none = new Set<string>()
     expect(rowBlockers(NOW, { planned: true, stated: none })).toEqual([])
     expect(rowBlockers(M1, { planned: true, stated: none }).map((b) => b.code)).toEqual(['PRIOR_PERIOD_OPEN'])
+    // The target's own blockers are in the band; a market-level one (order sync) is said there once, not on every row.
+    expect(rowBlockers(M1, { planned: true, stated: none, isTarget: true })).toEqual([])
     expect(rowBlockers(M2, { planned: true, stated: new Set(['SYNC_BEHIND']) })).toEqual([])
+    expect(rowBlockers(M1, { planned: true, stated: new Set(['SYNC_BEHIND']) }).map((b) => b.code)).toEqual(['PRIOR_PERIOD_OPEN'])
     const unplanned = { blockers: [{ code: 'PLAN_VERSION_MISSING', message: 'No plan version.', details: {} }] }
     expect(rowBlockers(unplanned, { planned: false, stated: none })).toEqual([])
     expect(rowBlockers(unplanned, { planned: true, stated: none })).toHaveLength(1)

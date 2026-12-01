@@ -306,7 +306,7 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
             <div className="bg-surface-container-lowest rounded p-space-sm shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm" role="group" aria-label="Selection">
               <div className="flex items-center gap-space-sm">
                 <label className="flex items-center gap-space-xs px-2 py-1 rounded bg-surface-container-high font-data-mono-sm text-data-mono-sm font-semibold text-primary cursor-pointer">
-                  <input type="checkbox" className="w-5 h-5 accent-primary" aria-label="Select all pending items on this page" checked={pending.length > 0 && chosen.length === pending.length} disabled={pending.length === 0}
+                  <input type="checkbox" className="w-6 h-6 accent-primary" aria-label="Select all pending items on this page" checked={pending.length > 0 && chosen.length === pending.length} disabled={pending.length === 0}
                     onChange={(event) => setSelected(new Set(event.target.checked ? pending.map((row) => row.id) : []))} />
                   {chosen.length} / {pending.length} selected
                 </label>
@@ -323,7 +323,7 @@ function Queue({ state, marketId, markets }: { readonly state: LateState; readon
                 key: 'order', header: 'Order', cell: (row) => (
                   <div className="flex items-start gap-space-sm">
                     {canDecide && row.state === 'pending' && (
-                      <input type="checkbox" className="mt-0.5 w-5 h-5 accent-primary" aria-label={`Select order ${row.order.source_order_id}`} checked={selected.has(row.id)} onChange={(event) => toggle(row.id, event.target.checked)} />
+                      <input type="checkbox" className="mt-0.5 w-6 h-6 accent-primary" aria-label={`Select order ${row.order.source_order_id}`} checked={selected.has(row.id)} onChange={(event) => toggle(row.id, event.target.checked)} />
                     )}
                     <div className="flex flex-col min-w-0">
                       <Link className={`${MONO} font-semibold text-primary hover:underline break-all`} href={`/orders/${row.order.id}`}>{row.order.source_order_id}</Link>

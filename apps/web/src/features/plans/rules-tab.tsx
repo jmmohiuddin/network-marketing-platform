@@ -294,7 +294,7 @@ export function RulesTab({ scope }: { readonly scope: DraftScope }) {
                       <h2 id={`${headingId}-title`} className={`${H2} inline`}>{title}</h2>
                     </span>
                   )}
-                  meta={<>{countLabel(rules.length, 'rule')}{errors > 0 && <span className="text-error font-semibold">{` · ${countLabel(errors, 'error')}`}</span>}</>}>
+                  meta={<span className="whitespace-nowrap">{countLabel(rules.length, 'rule')}{errors > 0 && <span className="text-error font-semibold">{` · ${countLabel(errors, 'error')}`}</span>}</span>}>
                   <ul className="flex flex-col gap-space-xs">
                     {rules.map((rule) => <RuleItem key={rule.rule_key} rule={rule} scope={scope} errors={errorsOf(rule.rule_key)} onEdit={() => setEditing(rule)} onDelete={() => setDeleting(rule)} />)}
                   </ul>

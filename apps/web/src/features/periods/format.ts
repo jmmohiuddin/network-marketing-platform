@@ -155,14 +155,18 @@ export function periodGroup(period: Pick<PeriodRow, 'state' | 'cut_off_passed'>)
   return period.cut_off_passed ? 'attention' : 'upcoming'
 }
 
+/** Blockers that hold for the whole market, not for one period: said once by the status band, not on every row. */
+const MARKET_LEVEL = new Set(['SYNC_BEHIND'])
+
 /**
  * Blockers worth a chip on a period's row. Before cut-off and a calendar without a plan are said once (a sentence on the
- * page), and a blocker the status band already states for the target period is not repeated on its row.
+ * page); the target period's own blockers are in the status band, and so is a market-level one (order sync) on every row.
  */
-export function rowBlockers(period: Pick<PeriodRow, 'blockers'>, options: { readonly planned: boolean; readonly stated: ReadonlySet<string> }): readonly Blocker[] {
+export function rowBlockers(period: Pick<PeriodRow, 'blockers'>, options: { readonly planned: boolean; readonly stated: ReadonlySet<string>; readonly isTarget?: boolean }): readonly Blocker[] {
+  if (options.isTarget === true) return []
   return listedBlockers(period).filter((blocker) => blocker.code !== 'BEFORE_CUTOFF'
     && !(blocker.code === 'PLAN_VERSION_MISSING' && !options.planned)
-    && !options.stated.has(blocker.code))
+    && !(MARKET_LEVEL.has(blocker.code) && options.stated.has(blocker.code)))
 }
 
 /** 409 RUN_SUPERSEDED with its reason in words; any other error is returned unchanged. */

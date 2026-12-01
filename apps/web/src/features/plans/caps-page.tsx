@@ -239,7 +239,7 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
             </ul>
           </section>
         </div>
-        <aside className="lg:col-span-4">
+        <div className="lg:col-span-4">
           {wide ? (
             <section aria-labelledby="preview-title" className="bg-surface-container-lowest rounded shadow-sm overflow-hidden">
               <div className="p-space-md bg-surface-container-low"><CardHead id="preview-title" icon="visibility" title="Preview" note="Simulated on an ended period: payees affected and amounts removed per cap." /></div>
@@ -248,7 +248,7 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
           ) : (
             <Disclosure summary="Preview" meta={previewId === null ? 'Not run' : undefined} defaultOpen={previewId !== null}>{previewBody}</Disclosure>
           )}
-        </aside>
+        </div>
       </div>
       {previewing && (
         <RunSimulationDialog plan={plan} versionId={version.id} title="Preview on period" onClose={() => setPreviewing(false)}

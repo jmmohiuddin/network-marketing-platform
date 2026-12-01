@@ -137,7 +137,7 @@ function CalendarView({ calendarId }: { readonly calendarId: string | null }) {
     }
   }
   const blockers = (period: PeriodRow) => {
-    const shown = rowBlockers(period, { planned: calendar.plan !== null, stated: period.id === target?.id ? stated : new Set<string>() })
+    const shown = rowBlockers(period, { planned: calendar.plan !== null, stated, isTarget: period.id === target?.id })
     return shown.length === 0 ? null : <ul className="flex flex-wrap gap-1 pt-0.5">{shown.map((b) => <li key={b.code} className={`${blockerChip(b)} font-caption text-caption`}>{blockerLabel(b)}</li>)}</ul>
   }
   const reviewable = (period: PeriodRow) => can('run.review') && period.latest_run !== null && hasResults(period.latest_run.state)

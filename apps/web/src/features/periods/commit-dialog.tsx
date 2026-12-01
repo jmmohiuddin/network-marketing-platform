@@ -4,7 +4,6 @@ import { useId, useState, type FormEvent } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Button } from '../../components/button'
 import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
-import { Checkbox } from '../../components/form-field'
 import { Icon } from '../../components/icon'
 import { Modal } from '../../components/modal'
 import { useToast } from '../../components/toast'
@@ -14,6 +13,7 @@ import type { Market } from '../../lib/markets'
 import { summaryOf } from '../admin/form-dialog'
 import { withApprovers } from '../admin/settings/labels'
 import { exceptionText, marketMoney, supersededText } from './format'
+import { AckBox } from './review-tabs'
 import type { RunDetail, RunReview } from './types'
 
 interface CommitDialogProps {
@@ -93,8 +93,8 @@ export function CommitDialog({ run, review, period, market, withheld, acknowledg
             Blocking exceptions ({blocking.filter((exception) => acknowledged.has(exception.id)).length} of {blocking.length} acknowledged)
           </legend>
           {blocking.length === 0 ? <p className="font-body-sm text-body-sm text-secondary">No exception blocks this commit.</p> : blocking.map((exception) => (
-            <Checkbox key={exception.id} id={`ack-${exception.id}`} className="p-space-sm rounded bg-surface-container-lowest shadow-sm" label={exceptionText(exception)}
-              checked={acknowledged.has(exception.id)} onChange={(event) => onAcknowledge(exception.id, event.target.checked)} />
+            <AckBox key={exception.id} id={`ack-${exception.id}`} className="p-space-sm rounded bg-surface-container-lowest shadow-sm" label={exceptionText(exception)}
+              checked={acknowledged.has(exception.id)} onChange={(on) => onAcknowledge(exception.id, on)} />
           ))}
         </fieldset>
         <div className="p-space-md rounded-lg bg-error-container/30 flex items-start gap-space-md">
