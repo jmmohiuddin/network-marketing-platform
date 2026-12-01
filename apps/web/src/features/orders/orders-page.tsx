@@ -134,15 +134,15 @@ function NeedsAttention({ summary, update, openTab }: {
   const data = summary.data
   if (summary.error !== null) return <LoadFailure error={summary.error} onRetry={summary.reload} section />
   if (data === null) return null
-  const step = 'max-sm:min-h-11'
+  const step = 'min-h-8 max-sm:min-h-11'
   const items: { readonly key: string; readonly text: string; readonly action: ReactNode }[] = []
   const add = (condition: boolean, item: { readonly key: string; readonly text: string; readonly action: ReactNode }) => {
     if (condition) items.push(item)
   }
-  add(data.held > 0, { key: 'held', text: `${countLabel(data.held, 'inbound event')} held`, action: <Button size="sm" variant="tertiary" className={step} onClick={() => openTab('exceptions')}>Open the exception queue</Button> })
-  add(data.late_pending > 0 && can('late.manage'), { key: 'late', text: `${countLabel(data.late_pending, 'late item')} pending`, action: <Link className={`${step} inline-flex items-center text-primary font-semibold hover:underline`} href="/periods/late">Open late transactions</Link> })
-  add(data.attribution_conflict > 0, { key: 'conflict', text: countLabel(data.attribution_conflict, 'attribution conflict'), action: <Button size="sm" variant="tertiary" className={step} onClick={() => update({ flag: 'attribution_conflict', order: null, view: null })}>Show them</Button> })
-  add(data.purpose_missing > 0, { key: 'purpose', text: `${countLabel(data.purpose_missing, 'order')} without a purpose`, action: <Button size="sm" variant="tertiary" className={step} onClick={() => update({ flag: 'purpose_missing', order: null, view: null })}>Show them</Button> })
+  add(data.held > 0, { key: 'held', text: `${countLabel(data.held, 'inbound event')} held`, action: <Button variant="tertiary" className={step} onClick={() => openTab('exceptions')}>Open the exception queue</Button> })
+  add(data.late_pending > 0 && can('late.manage'), { key: 'late', text: `${countLabel(data.late_pending, 'late item')} pending`, action: <Link className={`${step} inline-flex items-center font-body-sm text-body-sm text-primary font-semibold hover:underline`} href="/periods/late">Open late transactions</Link> })
+  add(data.attribution_conflict > 0, { key: 'conflict', text: countLabel(data.attribution_conflict, 'attribution conflict'), action: <Button variant="tertiary" className={step} onClick={() => update({ flag: 'attribution_conflict', order: null, view: null })}>Show them</Button> })
+  add(data.purpose_missing > 0, { key: 'purpose', text: `${countLabel(data.purpose_missing, 'order')} without a purpose`, action: <Button variant="tertiary" className={step} onClick={() => update({ flag: 'purpose_missing', order: null, view: null })}>Show them</Button> })
   if (items.length === 0) return null
   return (
     <section aria-label="Needs attention" data-testid="kpis" className="flex flex-col gap-space-xs px-space-md py-space-sm rounded-lg border bg-amber-50 border-amber-300">
@@ -184,9 +184,9 @@ function OrdersTable({ query, columns, density, selected, hrefOf, filtered, onCl
       ),
     },
     ordered_at: { key: 'ordered_at', header: 'Ordered', cell: (row) => <span className={`${MONO} text-secondary`}>{formatDateIn(row.ordered_at, undefined)} {timeText(row.ordered_at)}</span> },
-    credited_at: { key: 'credited_at', header: 'Credited', cell: (row) => <div className="flex flex-col"><span className="whitespace-nowrap">{formatDateIn(row.credited_at, undefined)}</span><span className="font-caption text-caption text-secondary">{timeText(row.credited_at)}</span></div> },
+    credited_at: { key: 'credited_at', header: 'Credited', cell: (row) => <div className="flex flex-col max-sm:flex-row max-sm:gap-1"><span className="whitespace-nowrap">{formatDateIn(row.credited_at, undefined)}</span><span className="font-caption text-caption text-secondary">{timeText(row.credited_at)}</span></div> },
     market: { key: 'market', header: 'Market', cell: (row) => row.market.code },
-    buyer_ref: { key: 'buyer_ref', header: 'Buyer', cell: (row) => <div className="flex flex-col"><span className="font-medium">{row.buyer.display_name ?? row.buyer.external_ref}</span><span className="font-caption text-caption text-secondary">{row.buyer.external_ref}</span></div> },
+    buyer_ref: { key: 'buyer_ref', header: 'Buyer', cell: (row) => <div className="flex flex-col max-sm:items-end"><span className="font-medium">{row.buyer.display_name ?? row.buyer.external_ref}</span>{row.buyer.display_name !== null && row.buyer.display_name !== row.buyer.external_ref && <span className="font-caption text-caption text-secondary">{row.buyer.external_ref}</span>}</div> },
     buyer_type: { key: 'buyer_type', header: 'Buyer type', cell: (row) => row.buyer_type.code },
     purpose: { key: 'purpose', header: 'Purpose', cell: (row) => (row.purpose_missing ? <StatusBadge state="under_review" label="Purpose missing" /> : PURPOSE_LABELS[row.purpose]) },
     attributed_position_ref: {
@@ -383,7 +383,7 @@ export function OrdersPage() {
     <>
       <PageHeader title="Orders and returns" summary="Orders as your stores and systems sent them, with buyer type, purpose and attribution. Corrections arrive as refunds, returns or chargebacks." />
       <div>
-        <Tabs label="Orders" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={openTab} />
+        <Tabs label="Orders" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={openTab} phoneSelect />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
           {tab === 'orders' && <OrdersTab key={JSON.stringify(filters)} filters={filters} update={update} selected={params.get('order')} opening={opening} summary={summary} openTab={openTab} />}
           {tab === 'exceptions' && <ExceptionsTab />}

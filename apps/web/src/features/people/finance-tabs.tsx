@@ -192,7 +192,7 @@ export function HoldsTab({ detail }: { readonly detail: ParticipantDetail }) {
     <RecordCard id="holds-title" testId="holds" icon="front_hand" title="Payout holds"
       action={canHold ? <Button size="sm" icon="add" onClick={() => setDialog({})}>Place hold</Button> : undefined}>
       <p className={NOTE}>An active hold leaves the payee out of payout batches in its market; earnings keep accruing.</p>
-      <DataTable bare caption="Payout holds" columns={columns} rows={holds.data ?? []} rowKey={(row) => row.id} loading={holds.loading} error={tableError(holds)}
+      <DataTable bare caption="Payout hold history" columns={columns} rows={holds.data ?? []} rowKey={(row) => row.id} loading={holds.loading} error={tableError(holds)}
         empty={{ title: 'No payout hold.', icon: 'front_hand' }} />
       {dialog !== null && (
         <HoldDialog participantId={detail.id} defaultMarketId={detail.market.id} release={dialog.release === undefined ? undefined : { id: dialog.release.id, marketCode: dialog.release.market.code }}
@@ -223,7 +223,7 @@ export function BalancesTab({ detail }: { readonly detail: ParticipantDetail }) 
       <p className={NOTE}>Payable is the earnings balance owed by the tenant; in transit is instructed and not settled; receivable is recovered from future earnings.</p>
       {none
         ? <p className={NOTE}>No balance in the markets you can see.</p>
-        : <DataTable bare caption="Balances by market" columns={columns} rows={balances.data ?? []} rowKey={(row) => row.market.id} loading={balances.loading}
+        : <DataTable bare caption="Balance per market" columns={columns} rows={balances.data ?? []} rowKey={(row) => row.market.id} loading={balances.loading}
           error={tableError(balances)} empty={{ title: 'No balance.', icon: 'account_balance' }} />}
     </RecordCard>
   )

@@ -55,7 +55,7 @@ export function ComplianceKpis() {
         />
       </KpiStrip>
       <details className="font-body-sm text-body-sm text-secondary">
-        <summary className="cursor-pointer min-h-6 inline-flex items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">What these counts mean</summary>
+        <summary className="cursor-pointer min-h-6 inline-flex items-center rounded text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">What these counts mean</summary>
         <ul className="mt-space-xxs flex flex-col gap-space-xxs">
           {(['guardrail_warnings', 'open_cases', 'overdue_cases'] as const).map((key) => definition(key) === undefined ? null : <li key={key}>{definition(key)}</li>)}
         </ul>

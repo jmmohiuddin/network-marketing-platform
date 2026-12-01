@@ -124,7 +124,7 @@ function Positions({ detail, choicesOf, onStatus, onChangeType }: { readonly det
   const columns: readonly DataTableColumn<OwnedPosition>[] = [
     {
       key: 'ref', header: 'Position', cell: (position) => can('genealogy.read')
-        ? <Link className={`${MONO} text-primary hover:underline`} href={`/genealogy?root=${position.id}`}>{position.position_ref}</Link>
+        ? <Link className={`${MONO} min-w-6 text-primary hover:underline`} href={`/genealogy?root=${position.id}`}>{position.position_ref}</Link>
         : <span className={MONO}>{position.position_ref}</span>,
     },
     { key: 'market', header: 'Market', phone: 'hide', cell: (position) => <span className={MONO}>{position.market.code}</span> },
@@ -142,7 +142,7 @@ function Positions({ detail, choicesOf, onStatus, onChangeType }: { readonly det
     <div className="flex flex-col gap-space-md">
       <RecordCard id="positions-title" icon="account_tree" title="Positions owned">
         {detail.duplicate_hold && <p className={NOTE}>A duplicate review is open: a pending position cannot be activated until the case is decided.</p>}
-        <DataTable bare caption="Positions owned" columns={columns} rows={detail.positions} rowKey={(position) => `${position.id}|${position.owned_from}`}
+        <DataTable bare caption="Positions, one row each" columns={columns} rows={detail.positions} rowKey={(position) => `${position.id}|${position.owned_from}`}
           empty={{ title: 'No position.', icon: 'account_tree', description: 'Only participant types that can hold positions get one.' }} />
       </RecordCard>
       <Disclosure summary="Type history" meta={detail.types.length} id="type-history">
@@ -224,7 +224,7 @@ function Agreements({ detail }: { readonly detail: ParticipantDetail }) {
   ]
   return (
     <RecordCard id="agreements-title" icon="description" title="Agreement acceptances">
-      <DataTable bare caption="Agreement acceptances" columns={columns} rows={detail.agreements} rowKey={(entry) => entry.version.id} empty={{ title: 'No agreement accepted.' }} />
+      <DataTable bare caption="Accepted agreement versions" columns={columns} rows={detail.agreements} rowKey={(entry) => entry.version.id} empty={{ title: 'No agreement accepted.' }} />
     </RecordCard>
   )
 }

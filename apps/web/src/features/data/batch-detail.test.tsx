@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { apiError, json, ok, requestBody } from '../../test/fetch'
 import { renderWithProviders } from '../../test/render'
-import { BatchDetail } from './batch-detail'
+import { BatchDetail, importSteps } from './batch-detail'
 import { callsOf, fetchRoutes, withSession } from './test-support'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/imports/b1', useSearchParams: () => new URLSearchParams('') }))
@@ -109,5 +109,41 @@ describe('BatchDetail', () => {
   it('says not found for a batch outside the user\'s reach', async () => {
     renderWithProviders(withSession(<BatchDetail batchId="b1" />, PERMISSIONS), fetchRoutes(['GET', /^\/v1\/imports\/b1$/, () => apiError(404, 'NOT_FOUND')]))
     expect(await screen.findByRole('heading', { name: 'Not found or not available to you' })).toBeTruthy()
+  })
+})
+
+describe('import stages and the page order', () => {
+  const version = (state: string, id = 'v') => ({ id, version: 1, state, notes: null, created_by: 'x', created_at: '2026-11-01T10:00:00Z', approved_by: null })
+  const status = (steps: readonly { label: string; status: string }[]) => steps.map((step) => `${step.label}:${step.status}`)
+
+  it('derives where a batch stands from its state and the mapping versions', () => {
+    const validated = BATCH as never
+    expect(status(importSteps(validated, []))).toEqual(['Upload:done', 'Map codes:current', 'Approval:todo', 'Load:todo'])
+    expect(status(importSteps(validated, [version('draft')] as never))).toEqual(['Upload:done', 'Map codes:done', 'Approval:current', 'Load:todo'])
+    expect(importSteps(validated, [version('draft')] as never)[2]!.detail).toBe('Another user must approve')
+    expect(status(importSteps(validated, [version('approved')] as never))).toEqual(['Upload:done', 'Map codes:done', 'Approval:done', 'Load:current'])
+    expect(status(importSteps({ ...BATCH, state: 'mapped', mapping_version: 2 } as never, []))).toEqual(['Upload:done', 'Map codes:done', 'Approval:done', 'Load:current'])
+    expect(status(importSteps({ ...BATCH, state: 'loaded', mapping_version: 2 } as never, []))).toEqual(['Upload:done', 'Map codes:done', 'Approval:done', 'Load:done'])
+    expect(status(importSteps({ ...BATCH, state: 'rejected', report: { error_count: 5, errors_stored: 5, warnings: [] } } as never, []))[0]).toBe('Upload:blocked')
+  })
+
+  it('puts what to do next before the checks, shows the stage line, and has no id chip above the title', async () => {
+    const fetchMock = fetchRoutes(
+      ['GET', /^\/v1\/imports\/b1$/, () => ok(BATCH)],
+      ['GET', /^\/v1\/import-mappings\?/, () => json(200, { data: [VERSIONS[1]], meta: { next_cursor: null } })],
+    )
+    renderWithProviders(withSession(<BatchDetail batchId="b1" />, PERMISSIONS), fetchMock)
+    const title = await screen.findByRole('heading', { level: 1, name: 'Import DE · 2025-01 to 2025-03' })
+    // No raw id beside the title (it is under "Batch details").
+    expect(title.parentElement!.textContent).not.toContain('b1')
+    const stages = await screen.findByRole('list', { name: 'Import stages' })
+    expect(within(stages).getByText(/Approval/).closest('li')!.getAttribute('aria-current')).toBe('step')
+    expect(screen.getByText('Step 3 of 4: Approval. Another user must approve')).toBeTruthy()
+    const next = screen.getByRole('region', { name: 'What to do next' })
+    const checks = screen.getByRole('region', { name: 'Checks' })
+    expect(next.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByLabelText('Row counts').textContent).toBe('3 participants · 3 orders · 4 payout lines')
+    // Control totals read in the market currency when it is known, else as minor units.
+    expect(screen.getByLabelText('Control totals').textContent).toContain(`${(16000).toLocaleString()} minor units`)
   })
 })

@@ -235,7 +235,7 @@ export function ComplianceOverview() {
       action: mayCreate ? <Button size="sm" onClick={() => setCreating({ market: snapshot.market.code, period_from: snapshot.period_from, period_to: snapshot.period_to })}>Create a new snapshot</Button> : undefined,
     })),
     ...newestPerMarket(snapshots).filter((snapshot) => snapshot.state === 'failed').map((snapshot) => ({
-      key: `failed-${snapshot.id}`, text: `The newest snapshot of ${marketName(snapshot.market)} (${periodRange(snapshot.period_from, snapshot.period_to)}) failed: ${snapshot.failure_reason ?? 'no reason was recorded'}.`,
+      key: `failed-${snapshot.id}`, text: `The newest snapshot of ${marketName(snapshot.market)} (${periodRange(snapshot.period_from, snapshot.period_to)}) failed: ${(snapshot.failure_reason ?? 'no reason was recorded').replace(/\.$/, '')}.`,
     })),
   ]
   const approver = can('mapping.approve') ? <Link className="text-primary font-semibold hover:underline inline-flex items-center min-h-6" href="/compliance/mappings">Review mappings awaiting approval</Link> : null
