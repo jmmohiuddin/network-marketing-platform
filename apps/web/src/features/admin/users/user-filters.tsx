@@ -1,7 +1,7 @@
 'use client'
 
 import { FiltersBar, type FilterChip } from '../../../components/filters-bar'
-import { Checkbox, Select, TextInput } from '../../../components/form-field'
+import { Select, TextInput } from '../../../components/form-field'
 import type { RoleView, UserView } from '../types'
 
 /** What the Users tab narrows the loaded page to. Kept in the page so the status line can set it. */
@@ -50,16 +50,14 @@ export function UserFilterBar({ filters, onChange, roles, users }: UserFilterBar
     ...(filters.query.trim() === '' ? [] : [{ key: 'query', label: `Search: ${filters.query.trim()}`, onRemove: () => onChange({ ...filters, query: '' }) }]),
     ...(filters.role === '' ? [] : [{ key: 'role', label: `Role: ${roleName ?? 'Role'}`, onRemove: () => onChange({ ...filters, role: '' }) }]),
     ...(filters.state === '' ? [] : [{ key: 'state', label: `State: ${STATE_LABELS[filters.state] ?? filters.state}`, onRemove: () => onChange({ ...filters, state: '' }) }]),
-    ...(filters.noApp ? [{ key: 'noApp', label: 'No authenticator app', onRemove: () => onChange({ ...filters, noApp: false }) }] : []),
+    ...(filters.noApp ? [{ key: 'noApp', label: 'Authenticator app: not set up yet', onRemove: () => onChange({ ...filters, noApp: false }) }] : []),
   ]
   return (
     <FiltersBar label="Filter users" chips={chips} onClear={() => onChange(NO_FILTERS)} collapseOnPhone>
       <TextInput label="Search by name or email" type="search" icon="search" value={filters.query} onChange={(event) => onChange({ ...filters, query: event.target.value })} />
       <Select label="Has role" value={filters.role} options={[{ value: '', label: 'Any role' }, ...roles.map((role) => ({ value: role.id, label: role.name }))]} onChange={(event) => onChange({ ...filters, role: event.target.value })} />
       <Select label="State" value={filters.state} options={[{ value: '', label: 'Any state' }, ...states.map((state) => ({ value: state, label: STATE_LABELS[state] ?? state }))]} onChange={(event) => onChange({ ...filters, state: event.target.value })} />
-      <div className="sm:pb-1.5">
-        <Checkbox label="No authenticator app" checked={filters.noApp} onChange={(event) => onChange({ ...filters, noApp: event.target.checked })} />
-      </div>
+      <Select label="Authenticator app" value={filters.noApp ? 'none' : ''} options={[{ value: '', label: 'Any' }, { value: 'none', label: 'Not set up yet' }]} onChange={(event) => onChange({ ...filters, noApp: event.target.value === 'none' })} />
     </FiltersBar>
   )
 }

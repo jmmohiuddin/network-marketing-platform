@@ -190,7 +190,7 @@ function RoleDetail({ role, users, paged }: { readonly role: RoleView; readonly 
   return (
     <section aria-labelledby="role-detail-title" className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md flex flex-col gap-space-md min-w-0">
       <div className="flex flex-col gap-0.5">
-        <h3 id="role-detail-title" className="font-section-heading text-section-heading text-on-surface">{role.name}</h3>
+        <h2 id="role-detail-title" className="font-section-heading text-section-heading text-on-surface">{role.name}</h2>
         <p className={NOTE}>{roleFacts(role, users, paged)}</p>
       </div>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-space-sm font-body-sm text-body-sm">
@@ -203,7 +203,7 @@ function RoleDetail({ role, users, paged }: { readonly role: RoleView; readonly 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-space-lg gap-y-space-md">
             {groups.map((group) => (
               <div key={group.area} className="flex flex-col gap-1">
-                <h4 className="font-caption text-caption text-secondary uppercase tracking-wider font-semibold">{group.area}</h4>
+                <h3 className="font-caption text-caption text-secondary uppercase tracking-wider font-semibold">{group.area}</h3>
                 <ul className="flex flex-col gap-0.5 font-body-sm text-body-sm text-on-surface">
                   {group.labels.map((label) => <li key={label} className="flex items-start gap-space-xs"><Icon name="check" size={14} className="mt-0.5 text-tertiary shrink-0" />{label}</li>)}
                 </ul>

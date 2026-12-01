@@ -8,7 +8,7 @@ import { useToast } from '../../../components/toast'
 import { countLabel } from '../../../lib/format'
 import { errorMessage } from '../../../lib/messages'
 import { requiredError } from '../../../lib/validation'
-import { durationLabel, groupSupportScopes, requestableScopes, supportApproverRoles, supportApproverText, supportScopeLabel } from '../format'
+import { durationLabel, groupSupportScopes, requestableScopes, supportApproverRoles, supportScopeLabel } from '../format'
 import { FormDialog, TextAreaField } from '../form-dialog'
 import { useResource } from '../../../lib/use-resource'
 import type { TenantView } from '../types'
@@ -124,11 +124,17 @@ export function RequestSessionDialog({ tenant, onClose, onRequested }: RequestSe
           {groupSupportScopes(scopes).map(({ group, scopes: members }) => {
             const chosen = members.filter((permission) => scope.has(permission)).length
             const approvers = [...new Set(members.flatMap(supportApproverRoles))]
+            // The approver is said once per group. Only in a group that mixes approvable and unapprovable areas is the
+            // exception marked on its own area; a group where nobody can approve says so once and marks nothing.
+            const nobody = approvers.length === 0
+            const noteId = `${SCOPE_ID}-${group.replace(/\W+/g, '-').toLowerCase()}-note`
             return (
-              <fieldset key={group} className="flex flex-col gap-space-xs min-w-0 p-space-sm rounded bg-surface-container-low">
+              <fieldset key={group} aria-describedby={noteId} className="flex flex-col gap-space-xs min-w-0 p-space-sm rounded bg-surface-container-low">
                 <legend className="font-section-heading text-section-heading text-on-surface px-1">{group}</legend>
-                <p className="font-caption text-caption text-secondary">
-                  {approvers.length === 0 ? 'No base role can approve these areas.' : `${approvers.join(', ')} ${approvers.length === 1 ? 'approves' : 'approve'} these areas${members.some((permission) => supportApproverRoles(permission).length === 0) ? ', except where marked' : ''}.`}
+                <p id={noteId} className="font-caption text-caption text-secondary">
+                  {nobody
+                    ? 'No base role can approve these areas: the tenant needs a role that decides vendor access and holds them.'
+                    : `${approvers.join(', ')} ${approvers.length === 1 ? 'approves' : 'approve'} these areas${members.some((permission) => supportApproverRoles(permission).length === 0) ? ', except where marked' : ''}.`}
                 </p>
                 <Checkbox
                   label={`Select all in ${group}`} checked={chosen === members.length}
@@ -138,7 +144,7 @@ export function RequestSessionDialog({ tenant, onClose, onRequested }: RequestSe
                   {members.map((permission) => (
                     <Checkbox
                       key={permission} label={supportScopeLabel(permission)}
-                      helper={supportApproverRoles(permission).length === 0 ? supportApproverText(permission) : undefined}
+                      helper={!nobody && supportApproverRoles(permission).length === 0 ? 'No base role can approve this: the tenant needs a role that holds this area.' : undefined}
                       checked={scope.has(permission)} onChange={(event) => toggle(permission, event.target.checked)}
                     />
                   ))}

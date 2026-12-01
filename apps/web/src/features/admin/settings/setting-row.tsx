@@ -72,7 +72,7 @@ export function SettingRow({ row, waitingFor, onChange, action, children }: Sett
       <Status row={row} waitingFor={waitingFor} />
       {onChange !== undefined && (
         <div className="md:justify-self-end">
-          <Button size="sm" icon="edit" aria-label={name ?? undefined} className="max-sm:h-11 max-sm:w-full" onClick={onChange}>{label}</Button>
+          <Button size="sm" icon="edit" aria-label={name ?? undefined} className="max-sm:!h-11 max-sm:w-full" onClick={onChange}>{label}</Button>
         </div>
       )}
       {children !== undefined && <div className="md:col-span-3">{children}</div>}

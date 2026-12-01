@@ -97,7 +97,7 @@ function EventDrawer({ event, names, filters, onFilter, onClose }: {
 
 /** Clicking applies the filter; once it is applied the chip is just a label. */
 function ActionChip({ action, applied, onPick }: { readonly action: string; readonly applied: boolean; readonly onPick: () => void }) {
-  const look = 'bg-surface-variant text-on-surface font-data-mono-sm text-[11px] px-1.5 py-0.5 rounded font-semibold'
+  const look = 'inline-flex items-center min-h-6 bg-surface-variant text-on-surface font-data-mono-sm text-[11px] px-1.5 py-0.5 rounded font-semibold'
   if (applied) return <span className={look}>{action}</span>
   return (
     <button type="button" aria-label={`Filter by action ${action}`} onClick={onPick}

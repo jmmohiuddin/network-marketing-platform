@@ -42,7 +42,7 @@ function columns(onRequest: (tenant: TenantView) => void): readonly DataTableCol
       key: 'tenant',
       header: 'Tenant',
       // The row links to the tenant (rowHref): the name is plain text, the slug a second word.
-      cell: (tenant) => <><span className="font-section-heading text-body-sm font-semibold">{tenant.legal_name}</span>{' '}<span className={`${MONO} font-semibold`}>({tenant.slug})</span></>,
+      cell: (tenant) => <><span className="font-section-heading text-body-sm font-semibold">{tenant.legal_name}</span>{' '}<span className={`${MONO} font-semibold ml-1`}>({tenant.slug})</span></>,
     },
     { key: 'region', header: 'Region · tier', cell: (tenant) => <span className="font-caption text-caption">{tenant.region} · {tenant.isolation_tier}</span> },
     { key: 'state', header: 'State', cell: (tenant) => <StatusBadge state={tenant.state} label={STATE_LABELS[tenant.state]} /> },

@@ -219,7 +219,7 @@ export function ProvisionTenantPage() {
         breadcrumbs={[{ label: 'Tenants', href: '/vendor' }, { label: 'Provision tenant' }]}
         summary="Creates the tenant in provisioning with its region, markets and two admins. After you create it, another vendor user approves it; it goes live once it has a breach-notification contact."
       />
-      <form className={FORM} onSubmit={submit} noValidate>
+      <form className={`${FORM} [&_input]:scroll-mb-24 [&_select]:scroll-mb-24 [&_button]:scroll-mb-24`} onSubmit={submit} noValidate>
         <ErrorSummary items={summary} />
         <datalist id={CURRENCY_LIST}>{CURRENCY_SUGGESTIONS.map((code) => <option key={code} value={code} />)}</datalist>
         <datalist id={ZONE_LIST}>{timeZoneSuggestions().map((zone) => <option key={zone} value={zone} />)}</datalist>
