@@ -84,7 +84,7 @@ function PositionSearch({ kind, label, actionLabel, onPick }: { readonly kind: T
     <div className="flex flex-col gap-space-xs">
       <form role="search" className="flex items-end gap-space-xs" onSubmit={search}>
         <div className="flex-1 min-w-0">
-          <TextInput label={label} icon="search" type="search" maxLength={100} placeholder="Position, external reference or name" value={text} error={problem} onChange={(event) => setText(event.target.value)} />
+          <TextInput label={label} icon="search" type="search" maxLength={100} placeholder="Position, reference or name" value={text} error={problem} onChange={(event) => setText(event.target.value)} />
         </div>
         <Button type="submit">Search</Button>
       </form>
@@ -227,7 +227,7 @@ export function GenealogyExplorer() {
         actions={viewing ? undefined : <Button icon="visibility" onClick={() => setPicking((value) => !value)} aria-expanded={picking}>View as distributor</Button>}
       />
       <section aria-label="Explorer settings" className="flex flex-col gap-space-sm bg-surface-container-low p-space-sm rounded-xl">
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-space-sm items-end">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(21rem,auto)] gap-space-sm items-end">
           <PositionSearch kind={viewing ? 'sponsor' : params.kind} label="Find a position" actionLabel="Focus" onPick={(node) => update({ root: node.position_id })} />
           {!viewing && <SegmentedControl label="Tree kind" options={KINDS} value={params.kind} onChange={(kind) => update({ kind: kind === 'sponsor' ? null : kind })} />}
         </div>

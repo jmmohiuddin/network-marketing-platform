@@ -82,8 +82,11 @@ describe('BatchDetail', () => {
     )
     renderWithProviders(withSession(<BatchDetail batchId="b1" />, PERMISSIONS), fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Load batch' }))
+    expect(screen.getByText(/Loading also needs a breach-notification contact in Settings/)).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByText(/The tenant needs a breach-notification contact in Settings/)).toBeTruthy()
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Load batch' }))
-    expect(await within(screen.getByRole('dialog')).findByText(/breach-notification contact/)).toBeTruthy()
+    // The refusal's own words appear in the dialog; the prerequisite was already stated before confirming.
+    expect(await within(screen.getByRole('dialog')).findByText(/Record at least one breach-notification contact/)).toBeTruthy()
   })
 
   it('shows a rejected batch with its paged validation errors', async () => {

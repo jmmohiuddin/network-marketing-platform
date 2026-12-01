@@ -40,8 +40,11 @@ describe('MappingEditor', () => {
     renderWithProviders(withSession(<MappingEditor />, ['mapping.edit', 'import.manage']), fetchMock)
     expect(await screen.findByRole('heading', { name: 'Import mapping, version 3' })).toBeTruthy()
     const warning = screen.getByText('3 partner codes are not mapped').closest('[data-tone]') as HTMLElement
-    expect(warning.textContent).toContain('R, DL')
-    expect(warning.textContent).toContain('customer')
+    // The warning says what the gaps mean; the codes themselves are in the rows (red) and the tabs count what is left.
+    expect(warning.textContent).toContain('must be mapped before a batch that uses them can load')
+    expect(warning.textContent).toContain('load as unknown')
+    expect(screen.getByRole('tab', { name: /^Participant types/ }).textContent).toContain('1 to map')
+    expect(screen.getByRole('tab', { name: /^Order purposes/ }).textContent).toContain('1 to map')
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
     await user.selectOptions(screen.getByLabelText('Can earn: customer'), 'no')
     await user.selectOptions(screen.getByLabelText('Counts as end customer: customer'), 'yes')
@@ -121,6 +124,54 @@ describe('MappingEditor', () => {
     expect(await screen.findByText('You saved this version, so another user with approval rights must approve it.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
     expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('Another user must approve this version.')).toBeTruthy()
+  })
+
+  it('offers "Match identical names" for purposes and source kinds only, as a suggestion saved only with the draft', async () => {
+    const user = userEvent.setup()
+    search.value = 'batch=b1&domain=purposes'
+    const values = { batch_id: 'b1', state: 'validated', source_values: { participant_types: { customer: 2 }, purposes: { personal: 3, X: 1 }, source_kinds: { retail_sale: 5, DL: 2 }, starter_kits: { '2': 1 } } }
+    const empty = { ...DRAFT, mappings: { participant_types: {}, purposes: {}, source_kinds: {}, starter_kits: {} } }
+    const fetchMock = fetchRoutes(
+      ['GET', /^\/v1\/import-mappings\?/, () => json(200, { data: [empty], meta: { next_cursor: null, latest_version: 3 } })],
+      ['GET', /^\/v1\/import-mappings\/m3$/, () => ok(empty)],
+      ['GET', /^\/v1\/imports\/b1\/source-values$/, () => ok(values)],
+      ['PUT', /^\/v1\/import-mappings$/, () => ok({ ...empty, id: 'm4', version: 4, created_by: USER_ID }, 201)],
+    )
+    renderWithProviders(withSession(<MappingEditor />, ['mapping.edit', 'import.manage']), fetchMock)
+    await user.click(await screen.findByRole('button', { name: 'Match identical names (1)' }))
+    expect((screen.getByLabelText('Purpose: personal') as HTMLSelectElement).value).toBe('personal')
+    expect((screen.getByLabelText('Purpose: X') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByText(/1 code filled with the platform value of the same name/)).toBeTruthy()
+    expect(callsOf(fetchMock).some((call) => call.startsWith('PUT'))).toBe(false)
+    // Participant types and starter-kit codes decide who counts as a customer or an earner: no shortcut, nothing filled.
+    await user.click(screen.getByRole('tab', { name: /^Participant types/ }))
+    expect(screen.queryByRole('button', { name: /Match identical names/ })).toBeNull()
+    expect((screen.getByLabelText('Can earn: customer') as HTMLSelectElement).value).toBe('')
+    await user.click(screen.getByRole('tab', { name: /^Starter-kit codes/ }))
+    expect(screen.queryByRole('button', { name: /Match identical names/ })).toBeNull()
+    expect((screen.getByLabelText('Starter kit: 2') as HTMLSelectElement).value).toBe('')
+    await user.click(screen.getByRole('tab', { name: /^Payout source kinds/ }))
+    await user.click(screen.getByRole('button', { name: 'Match identical names (1)' }))
+    expect((screen.getByLabelText('Source kind: retail_sale') as HTMLSelectElement).value).toBe('retail_sale')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    const put = callsOf(fetchMock).findIndex((call) => call.startsWith('PUT'))
+    expect(requestBody(fetchMock, put)).toMatchObject({ mappings: { purposes: { personal: 'personal' }, source_kinds: { retail_sale: 'retail_sale' }, participant_types: {}, starter_kits: {} } })
+  })
+
+  it('tells whoever saved the draft who approves it next, and links back to the batch', async () => {
+    const user = userEvent.setup()
+    search.value = 'batch=b1'
+    const created = { ...DRAFT, id: 'm4', version: 4, created_by: USER_ID }
+    const fetchMock = fetchRoutes(...routes(), ['PUT', /^\/v1\/import-mappings$/, () => ok(created, 201)])
+    renderWithProviders(withSession(<MappingEditor />, ['mapping.edit', 'import.manage']), fetchMock)
+    await user.selectOptions(await screen.findByLabelText('Can earn: customer'), 'no')
+    await user.selectOptions(screen.getByLabelText('Counts as end customer: customer'), 'yes')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    const banner = (await screen.findByText('Version 4 saved as a draft')).closest('[data-tone]') as HTMLElement
+    expect(banner.textContent).toContain('Someone with approval rights other than you must approve it, then attach it to the batch.')
+    expect(within(banner).getByRole('link', { name: 'Back to the import batch' }).getAttribute('href')).toBe('/imports/b1')
+    // A person who cannot approve gets no approval bar, only the sentence that says who does.
+    expect(screen.queryByRole('region', { name: 'Approval' })).toBeNull()
   })
 
   it('opens the vocabulary named in the URL', async () => {
