@@ -3,8 +3,8 @@
 
 The full font is 4 MB (3,940 icons); the app uses a few hundred. This keeps only the ligatures for the icon names that
 appear as string literals in src (plus names listed in scripts/icon-names-extra.txt, for names built at run time),
-keeps the ligature features the font uses (rlig, rclt), keeps the variable axes (FILL, wght, GRAD, opsz), and writes src/styles/icon-names.json, the list the unit test
-checks the source against. Run it after adding an icon:
+keeps the ligature features the font uses (rlig, rclt), keeps the variable axes (FILL, wght, GRAD, opsz), and writes src/styles/icon-names.json (the subset) and icon-universe.json (every name the full font
+knows), which the unit test checks the source against. Run it after adding an icon:
 
     python3 -m venv .venv && .venv/bin/pip install fonttools brotli
     .venv/bin/python apps/web/scripts/subset-icons.py
@@ -23,12 +23,22 @@ SRC = os.path.join(ROOT, 'src')
 PACKAGE = os.path.join(ROOT, 'node_modules', 'material-symbols')
 OUT = os.path.join(SRC, 'styles', 'material-symbols-subset.woff2')
 NAMES = os.path.join(SRC, 'styles', 'icon-names.json')
+UNIVERSE = os.path.join(SRC, 'styles', 'icon-universe.json')
 EXTRA = os.path.join(ROOT, 'scripts', 'icon-names-extra.txt')
 
 
-def valid_names():
-    declarations = open(os.path.join(PACKAGE, 'index.d.ts'), encoding='utf-8').read()
-    return set(re.findall(r'"([a-z0-9_]+)"', declarations))
+def font_names(font):
+    """Every ligature name of the full font: the canonical icon names and the legacy aliases (expand_more, ...), which the
+    package's index.d.ts does not list but the font, and so the app, can use."""
+    char_of = {glyph: chr(code) for code, glyph in font.getBestCmap().items()}
+    names = set()
+    for lookup in font['GSUB'].table.LookupList.Lookup:
+        for table in lookup.SubTable:
+            table = getattr(table, 'ExtSubTable', table)
+            for first, ligatures in getattr(table, 'ligatures', {}).items():
+                for ligature in ligatures:
+                    names.add(''.join(char_of.get(glyph, '?') for glyph in [first, *ligature.Component]))
+    return {name for name in names if re.fullmatch(r'[a-z0-9_]+', name)}
 
 
 def used_names(valid):
@@ -65,9 +75,9 @@ def keep_only(font, wanted):
 
 
 def main():
-    valid = valid_names()
-    wanted = used_names(valid)
     font = TTFont(os.path.join(PACKAGE, 'material-symbols-outlined.woff2'))
+    valid = font_names(font)
+    wanted = used_names(valid)
     kept = keep_only(font, wanted)
     if kept < len(wanted):
         missing = len(wanted) - kept
@@ -87,6 +97,9 @@ def main():
     font.save(OUT)
     with open(NAMES, 'w', encoding='utf-8') as handle:
         json.dump(sorted(wanted), handle, indent=1)
+        handle.write('\n')
+    with open(UNIVERSE, 'w', encoding='utf-8') as handle:
+        json.dump(sorted(valid), handle, separators=(',', ':'))
         handle.write('\n')
     print(f'{len(wanted)} icons, {os.path.getsize(OUT) / 1024:.0f} KB -> {os.path.relpath(OUT, ROOT)}')
 

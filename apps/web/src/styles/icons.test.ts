@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest'
 // The icon font holds only the icons listed in icon-names.json (scripts/subset-icons.py builds both). An icon name
 // that is missing renders as raw text such as "military_tech": this test fails first.
 const SRC = join(__dirname, '..')
-const declarations = readFileSync(join(SRC, '..', 'node_modules', 'material-symbols', 'index.d.ts'), 'utf8')
-const VALID = new Set([...declarations.matchAll(/"([a-z0-9_]+)"/g)].map((match) => match[1]!))
+// Every name the full font knows, aliases such as expand_more included (the package's index.d.ts omits them).
+const VALID = new Set<string>(JSON.parse(readFileSync(join(__dirname, 'icon-universe.json'), 'utf8')) as string[])
 const IN_FONT = new Set<string>(JSON.parse(readFileSync(join(__dirname, 'icon-names.json'), 'utf8')) as string[])
 
 function sourceFiles(dir: string): string[] {
