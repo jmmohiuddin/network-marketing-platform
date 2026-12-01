@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Button } from '../../components/button'
+import { Button, FOCUS_RING } from '../../components/button'
 import { FieldError, INPUT_CLASS, LABEL_CLASS } from '../../components/form-field'
 import { StatusBadge } from '../../components/status-badge'
 import { errorMessage } from '../../lib/messages'
@@ -10,6 +10,9 @@ import type { ParticipantRow, TreeKind, TreeNode } from './types'
 
 const QUERY_MAX = 100
 const PARTICIPANT_RESULTS = 20
+/** Searching starts by itself after this many characters and this long a pause in typing; the Search button and Enter search at once. */
+const LIVE_MIN_CHARACTERS = 2
+const LIVE_DELAY_MS = 250
 
 interface SearchPickerProps<T> {
   readonly id: string
@@ -26,7 +29,8 @@ interface SearchPickerProps<T> {
 }
 
 /**
- * Search-first chooser (UI_UX: never a long dropdown): type, search, choose one result; the choice shows with Change.
+ * Search-first chooser (UI_UX: never a long dropdown): type, choose one result; the choice shows with Change. Typing
+ * searches by itself after a pause (the Search button and Enter still search at once); a result row is the whole target.
  * Results answer the server's own search (refs, external refs, names).
  */
 function SearchPicker<T>({ id, label, helper, error, path, query, chosen, onChoose, rowKey, rowName, rowDetail }: SearchPickerProps<T>) {
@@ -35,6 +39,12 @@ function SearchPicker<T>({ id, label, helper, error, path, query, chosen, onChoo
   const results = useResource<T[]>(submitted === null ? null : path, submitted === null ? undefined : query(submitted))
   const hasError = error !== undefined && error !== null
   const search = () => setSubmitted(text.trim() === '' ? null : text.trim())
+  useEffect(() => {
+    const typed = text.trim()
+    if (typed.length < LIVE_MIN_CHARACTERS || typed === submitted) return undefined
+    const timer = setTimeout(() => setSubmitted(typed), LIVE_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [text, submitted])
   // WCAG 2.4.3: Choose and Change unmount the pressed button, so focus moves to the other view's control (not on first render).
   const moveFocus = useRef(false)
   const changeRef = useRef<HTMLButtonElement>(null)
@@ -87,12 +97,15 @@ function SearchPicker<T>({ id, label, helper, error, path, query, chosen, onChoo
         {results.data !== null && results.data.length > 0 && (
           <ul className="flex flex-col divide-y divide-surface-container rounded border border-outline-variant bg-surface-container-lowest" aria-label={`Results for ${label.toLowerCase()}`}>
             {results.data.map((row) => (
-              <li key={rowKey(row)} className="flex items-center justify-between gap-space-sm p-space-xs">
-                <div className="flex flex-col min-w-0">
-                  <span className="font-body-sm text-body-sm font-semibold text-on-surface break-words">{rowName(row)}</span>
-                  <span className="font-caption text-caption text-secondary">{rowDetail(row)}</span>
-                </div>
-                <Button size="sm" aria-label={`Choose ${rowName(row)}`} onClick={() => choose(row)}>Choose</Button>
+              <li key={rowKey(row)}>
+                <button type="button" aria-label={`Choose ${rowName(row)}`} onClick={() => choose(row)}
+                  className={`w-full min-h-11 flex items-center justify-between gap-space-sm p-space-xs text-left hover:bg-surface-container-low ${FOCUS_RING} focus-visible:-outline-offset-2`}>
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-body-sm text-body-sm font-semibold text-on-surface break-words">{rowName(row)}</span>
+                    <span className="font-caption text-caption text-secondary">{rowDetail(row)}</span>
+                  </span>
+                  <span aria-hidden="true" className="font-body-sm text-body-sm font-semibold text-primary">Choose</span>
+                </button>
               </li>
             ))}
           </ul>

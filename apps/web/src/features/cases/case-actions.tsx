@@ -60,7 +60,11 @@ export function decisionLabelsOf(type: string): Readonly<Record<'approve' | 'rej
 }
 
 /** Approve or reject (type.decide, step-up through ApiProvider with the dialog's Idempotency-Key), or withdraw (opener). */
-export function ReasonDialog({ record, info, action, onClose, onDone }: DialogProps & { readonly action: 'approve' | 'reject' | 'withdraw' }) {
+export function ReasonDialog({ record, info, action, onClose, onDone, recap }: DialogProps & {
+  readonly action: 'approve' | 'reject' | 'withdraw'
+  /** What is being decided, in a line ("Genealogy change: P-3 under P-2"): the dialog is a full sheet on a phone and hides the page. */
+  readonly recap?: string
+}) {
   const api = useApi()
   const toast = useToast()
   const [reason, setReason] = useState('')
@@ -107,12 +111,14 @@ export function ReasonDialog({ record, info, action, onClose, onDone }: DialogPr
   const labels = { ...decisionLabelsOf(record.type), withdraw: 'Withdraw case' }
   return (
     <FormDialog title={titles[action]} submitLabel={labels[action]} submitVariant={action === 'approve' ? 'primary' : 'destructive-solid'} onClose={onClose} onSubmit={submit}>
+      {recap !== undefined && <p className="font-body-md text-body-md font-semibold text-on-surface" data-testid="decision-recap">{recap}</p>}
       {action === 'approve' && <p>{dispute
         ? 'Upholding tells the distributor they are right, with your explanation. It changes no amount by itself: propose an adjustment or request a restatement afterwards.'
         : grievance ? 'The grievance is recorded as resolved and upheld in the register.' : 'Approving applies the change in the same step.'} You may be asked for a code from your authenticator app.</p>}
       {action === 'reject' && <p>{dispute ? 'The dispute is closed as not upheld and the distributor is sent your explanation.' : grievance ? 'The grievance is recorded as resolved and not upheld in the register.' : 'The case is closed and nothing changes.'} You may be asked for a code from your authenticator app.</p>}
       {action === 'withdraw' && <p>The case is closed without a decision and nothing changes.</p>}
-      <TextAreaField id={REASON_FIELD} label={dispute && action !== 'withdraw' ? 'Explanation sent to the distributor' : 'Reason'} value={reason} error={error} onChange={setReason} />
+      <TextAreaField id={REASON_FIELD} label={dispute && action !== 'withdraw' ? 'Explanation sent to the distributor' : 'Reason'}
+        helper={dispute && action !== 'withdraw' ? 'The distributor reads this, and it is kept in the case history.' : 'Kept in the case history.'} value={reason} error={error} onChange={setReason} />
     </FormDialog>
   )
 }

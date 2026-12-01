@@ -1,6 +1,7 @@
 // Words and rules of the case screens (SC-06, SC-08). Reason codes are the engineering lists of PLAN B2 2.4.
+import { countLabel, formatDateIn } from '../../lib/format'
 import type { EligibleApprover } from '../admin/settings/types'
-import type { CaseDetail, CaseEventKind, CaseRecord, CaseState, DuplicateOutcome, TreeKind } from './types'
+import type { CaseCounts, CaseDetail, CaseEventKind, CaseRecord, CaseState, DuplicateOutcome, TreeKind } from './types'
 
 export interface CaseTypeInfo {
   readonly type: string
@@ -206,4 +207,42 @@ export function utcToday(now: Date = new Date()): string {
 /** The cases a user may read (tabs of SC-06), by permission. */
 export function readableTypes(can: (permission: string) => boolean): readonly CaseTypeInfo[] {
   return CASE_TYPES.filter((info) => can(info.read))
+}
+
+const DAY_MS = 86_400_000
+
+export interface DueText {
+  readonly text: string
+  readonly tone: 'neutral' | 'danger'
+}
+
+/**
+ * The queue's "Due" cell in words: how late a waiting case is, when an open one is due, when a decided one was decided.
+ * null when there is nothing to say (no due date), so the cell is left out of a phone card instead of showing a dash.
+ */
+export function dueText(c: Pick<CaseRecord, 'state' | 'due_at' | 'decided_at'>, now: number): DueText | null {
+  if (c.state === 'approved' || c.state === 'rejected') return c.decided_at === null ? null : { text: `Decided ${formatDateIn(c.decided_at, undefined)}`, tone: 'neutral' }
+  if (c.state === 'withdrawn' || c.due_at === null) return null
+  const due = Date.parse(c.due_at)
+  if (c.state === 'submitted' && due < now) {
+    const days = Math.floor((now - due) / DAY_MS)
+    return { text: days < 1 ? 'Overdue' : `Overdue by ${countLabel(days, 'day')}`, tone: 'danger' }
+  }
+  const days = Math.ceil((due - now) / DAY_MS)
+  return { text: days <= 0 ? 'Due today' : `Due in ${countLabel(days, 'day')}`, tone: 'neutral' }
+}
+
+const sumCounts = (rows: readonly CaseCounts[], field: keyof Omit<CaseCounts, 'type'>): number => rows.reduce((total, row) => total + row[field], 0)
+
+/** The sentence under the title of the queue, from the counts the page already loaded: what waits, what is late, what is being prepared. */
+export function casesSummary(rows: readonly CaseCounts[]): string {
+  const waiting = sumCounts(rows, 'submitted')
+  const overdue = sumCounts(rows, 'overdue')
+  const open = sumCounts(rows, 'open')
+  const parts = [
+    ...(waiting > 0 ? [`${waiting} waiting for a decision`] : []),
+    ...(overdue > 0 ? [`${overdue} overdue`] : []),
+    ...(open > 0 ? [`${open} being prepared`] : []),
+  ]
+  return parts.length === 0 ? 'No open cases.' : `${parts.join(', ')}.`.replace(/^./, (first) => first.toUpperCase())
 }

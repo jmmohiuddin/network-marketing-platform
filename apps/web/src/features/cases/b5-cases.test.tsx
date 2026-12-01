@@ -84,7 +84,7 @@ describe('SC-06 queue subjects', () => {
     expect(screen.getByText('P-A')).toBeTruthy()
     expect(screen.getByText('Disputed line')).toBeTruthy()
     // BUG-117: the dispute's opener is the distributor's portal account, named as such.
-    expect(screen.getByText('By the distributor')).toBeTruthy()
+    expect(screen.getByText(/opened by the distributor/)).toBeTruthy()
     // The same reference as SC-15 and the requester's answer: first 8 characters, upper case.
     expect(screen.getByRole('link', { name: 'Privacy request ABCDEF12' }).getAttribute('href')).toBe(`/privacy/${LOWER_REQUEST}`)
     // No per-row GET of a ledger account, a result line or a request: the preview names them.
@@ -106,7 +106,7 @@ describe('SC-06 disputes (D-B5-15)', () => {
       .toBe(`/periods/${PERIOD}/runs/${RUN}/review?tab=lines&line=${LINE}`)
     expect(document.body.textContent).not.toContain('rankEvaluated')
     // BUG-117: the distributor is named as such, and the subject is the line of a position in a period, not its id.
-    expect(screen.getByText(/opened .* by the distributor/)).toBeTruthy()
+    expect(screen.getByText(/Opened (and submitted )?by the distributor/)).toBeTruthy()
     expect(screen.getAllByText('The distributor').length).toBeGreaterThan(0)
     const subject = screen.getByText('Subject (commission line)').nextElementSibling!
     expect(subject.textContent).toMatch(/^Line of .* in /)
@@ -121,7 +121,8 @@ describe('SC-06 disputes (D-B5-15)', () => {
       [`POST /v1/cases/${CASE_ID}/decision`]: () => ok(caseOf({ state: 'approved' })),
     })
     renderAs(ANALYST, <CaseDetailPage caseId={CASE_ID} />, fetchMock)
-    expect(await screen.findByText(/The response date .* has passed/)).toBeTruthy()
+    // The status line says it once (no separate banner, no repeat in the header): overdue, and what the viewer does next.
+    expect(await screen.findByText(/^Overdue since .*Waiting for your decision\./)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Assign' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Uphold' }))
     const dialog = await screen.findByRole('dialog', { name: 'Uphold this dispute' })
