@@ -37,10 +37,10 @@ export function Skeleton({ className = 'h-3 w-full' }: { readonly className?: st
   return <span aria-hidden="true" className={`block rounded bg-surface-container motion-safe:animate-pulse ${className}`} />
 }
 
-/** A whole section is loading; shows a sentence, announced politely. */
-export function LoadingState({ label }: { readonly label: string }) {
+/** A whole section is loading; shows a sentence, announced politely. `plain`: inside a container that is already a card. */
+export function LoadingState({ label, plain = false }: { readonly label: string; readonly plain?: boolean }) {
   return (
-    <div className={`${CARD} p-space-lg flex flex-col gap-space-sm`} role="status" aria-busy="true">
+    <div className={`${plain ? '' : CARD} p-space-lg flex flex-col gap-space-sm`} role="status" aria-busy="true">
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-3 w-2/3" />
       <p className="font-body-sm text-body-sm text-secondary">{label}</p>

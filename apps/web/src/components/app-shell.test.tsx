@@ -131,7 +131,7 @@ describe('AppShell', () => {
     await screen.findByText('May invite users')
     const links = entries.map((entry) => screen.getByRole('link', { name: entry.label }))
     expect(links.map((link) => link.querySelector('.material-symbols-outlined')?.textContent))
-      .toEqual(['account_tree', 'lan', 'rule_folder', 'receipt_long', 'history_toggle_off'])
+      .toEqual(['account_tree', 'lan', 'rule_folder', 'receipt_long', 'pending_actions'])
     expect(links.map((link) => link.getAttribute('aria-current'))).toEqual([null, null, 'page', null, null])
   })
 
@@ -148,7 +148,7 @@ describe('AppShell', () => {
     await screen.findByText('May invite users')
     const links = entries.map((entry) => screen.getByRole('link', { name: entry.label }))
     expect(links.map((link) => link.querySelector('.material-symbols-outlined')?.textContent))
-      .toEqual(['verified_user', 'history_toggle_off', 'history_toggle_off', 'schema', 'policy'])
+      .toEqual(['verified_user', 'pending_actions', 'history_toggle_off', 'schema', 'policy'])
     expect(links.map((link) => link.getAttribute('aria-current'))).toEqual([null, null, null, null, 'page'])
   })
 

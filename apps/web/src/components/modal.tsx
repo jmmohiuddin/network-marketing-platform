@@ -67,7 +67,9 @@ export function useModalDialog(open: boolean, onClose: () => void, returnFocusTo
     const active = document.activeElement
     const opener = active instanceof HTMLElement && active !== document.body ? active : null
     dialog.showModal()
-    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    // data-autofocus wins; else the first field of a form dialog (not the close button the browser would pick).
+    const first = dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled])')
+    first?.focus()
     return () => {
       dialog.close()
       returnFocus(focusTarget.current, opener)
@@ -153,7 +155,7 @@ export function Modal({ open, onClose, title, size = 'md', icon, description, ch
           {children}
         </div>
         {footer !== undefined && (
-          <div className="px-space-lg py-space-md bg-surface-container-low flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-space-sm">{footer}</div>
+          <div className="px-space-lg py-space-md bg-surface-container-low flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-space-sm max-sm:[&>*]:w-full pb-safe">{footer}</div>
         )}
       </div>
     </dialog>

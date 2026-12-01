@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Link from 'next/link'
 import { Button, FOCUS_RING } from './button'
 import { Icon } from './icon'
 import { EmptyState } from './states'
@@ -12,6 +13,11 @@ export interface DataTableColumn<T> {
   readonly cell: (row: T) => ReactNode
   /** end: numbers, right-aligned and tabular. */
   readonly align?: 'start' | 'end'
+  /**
+   * On a phone (stacked card): hide = leave the column out; footer = show its cell at the bottom of the card without a
+   * label, for row actions. A cell that renders null, false or "" is never shown in a card either.
+   */
+  readonly phone?: 'hide' | 'footer'
 }
 
 export interface Pagination {
@@ -46,6 +52,11 @@ export interface DataTableProps<T> {
   readonly stackOnPhone?: boolean
   /** The first column stays visible while the table scrolls sideways (md and up). */
   readonly stickyFirstColumn?: boolean
+  /**
+   * Make the whole row open this URL: the first column's content becomes the link (give it plain text, no link of its
+   * own) and stretches over the row, so the click target is the row, not a 16 px word. Null leaves a row unlinked.
+   */
+  readonly rowHref?: (row: T) => string | null
   /** The row shown as selected (sc_01 `bg-primary-fixed/20`). */
   readonly selectedKey?: string
   /** Inside a card that already draws the surface (TableSection, a panel, a dialog): no own card background, radius or shadow. */
@@ -55,6 +66,7 @@ export interface DataTableProps<T> {
 const SKELETON_ROWS = 5
 const PAD: Readonly<Record<'comfortable' | 'compact', string>> = { comfortable: 'py-2.5 px-3', compact: 'py-1.5 px-3' }
 const STACK_CELL = 'max-sm:flex max-sm:justify-between max-sm:gap-space-sm max-sm:px-0 max-sm:py-1 max-sm:text-right max-sm:before:content-[attr(data-label)] max-sm:before:font-caption max-sm:before:text-caption max-sm:before:text-secondary max-sm:before:text-left'
+const STACK_FOOTER = 'max-sm:flex max-sm:justify-end max-sm:gap-space-xs max-sm:px-0 max-sm:pb-0 max-sm:pt-space-xs max-sm:mt-space-xs max-sm:border-t max-sm:border-surface-container'
 const STACK_TITLE = 'max-sm:block max-sm:px-0 max-sm:pt-0 max-sm:pb-1 max-sm:text-left'
 const STICKY = 'md:sticky md:left-0 md:z-10 md:bg-inherit'
 
@@ -98,14 +110,15 @@ function useScrollsSideways() {
  * Data table (sc_01 l.248): cursor pages, loading skeleton, empty and error states. The first column names the
  * row (a th) and should hold its link.
  */
-export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = true, stickyFirstColumn = false, selectedKey, bare = false }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = true, stickyFirstColumn = false, selectedKey, rowHref, bare = false }: DataTableProps<T>) {
   const role = (name: string) => (stackOnPhone ? name : undefined)
   const { ref: scroller, scrolls } = useScrollsSideways()
-  const cellClass = (column: DataTableColumn<T>, first: boolean) => [
-    PAD[density], 'text-on-surface align-middle',
+  const cellClass = (column: DataTableColumn<T>, first: boolean, blank: boolean) => [
+    PAD[density], 'text-on-surface align-middle [&_a]:inline-flex [&_a]:items-center [&_a]:min-h-6',
+    stackOnPhone && (blank || column.phone === 'hide') ? 'max-sm:hidden' : '',
     column.align === 'end' ? 'text-right tabular-nums' : 'text-left',
     first && stickyFirstColumn ? STICKY : '',
-    stackOnPhone ? (first ? STACK_TITLE : STACK_CELL) : '',
+    stackOnPhone ? (first ? STACK_TITLE : column.phone === 'footer' ? STACK_FOOTER : STACK_CELL) : '',
   ].filter(Boolean).join(' ')
   // Error and empty states sit under the table, outside its sideways scroll, so a wide table never clips them (BUG-072).
   function state(): ReactNode {
@@ -130,16 +143,23 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
       ))
     }
     if (error !== null) return null
-    const label = (column: DataTableColumn<T>, index: number) => (stackOnPhone && index > 0 ? column.header : undefined)
+    const label = (column: DataTableColumn<T>, index: number) => (stackOnPhone && index > 0 && column.phone !== 'footer' ? column.header : undefined)
+    const isBlank = (value: ReactNode) => value === null || value === undefined || value === false || value === ''
     return rows.map((row) => {
       const key = rowKey(row)
       const selected = key === selectedKey
+      const href = rowHref?.(row) ?? null
       return (
         <tr key={key} role={role('row')} aria-current={selected ? true : undefined}
-          className={`${selected ? 'bg-primary-fixed/20 hover:bg-primary-fixed/30' : 'bg-surface-container-lowest hover:bg-surface-container-low'} transition-colors${stackOnPhone ? ' max-sm:block max-sm:p-space-sm' : ''}`}>
-          {columns.map((column, index) => index === 0
-            ? <th key={column.key} scope="row" role={role('rowheader')} className={`${cellClass(column, true)} font-semibold`} data-label={label(column, index)}>{column.cell(row)}</th>
-            : <td key={column.key} role={role('cell')} className={cellClass(column, false)} data-label={label(column, index)}>{column.cell(row)}</td>)}
+          className={`${href === null ? '' : 'relative '}${selected ? 'bg-primary-fixed/20 hover:bg-primary-fixed/30' : 'bg-surface-container-lowest hover:bg-surface-container-low'} transition-colors${stackOnPhone ? ' max-sm:block max-sm:relative max-sm:p-space-sm' : ''}`}>
+          {columns.map((column, index) => {
+            const value = column.cell(row)
+            if (index === 0) {
+              const title = href === null ? value : <Link href={href} className="text-primary hover:underline after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary">{value}</Link>
+              return <th key={column.key} scope="row" role={role('rowheader')} className={`${cellClass(column, true, false)} font-semibold`} data-label={label(column, index)}>{title}</th>
+            }
+            return <td key={column.key} role={role('cell')} className={cellClass(column, false, isBlank(value))} data-label={label(column, index)}>{value}</td>
+          })}
         </tr>
       )
     })

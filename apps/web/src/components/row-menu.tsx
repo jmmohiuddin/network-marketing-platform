@@ -11,6 +11,10 @@ export interface RowMenuItem {
   readonly ariaLabel: string
   readonly icon: string
   readonly onSelect: () => void
+  /** Irreversible or risky: shown in the error colour. Confirm it in the handler, not here. */
+  readonly destructive?: boolean
+  /** Visible but not available; the label should say why when the user cannot guess. */
+  readonly disabled?: boolean
 }
 
 const ITEM_HEIGHT = 32
@@ -105,10 +109,10 @@ export function RowMenu({ label, items, busy = false, text, icon }: {
         <div ref={menu} id={id} role="menu" aria-label={label} onKeyDown={onKeyDown} style={place}
           className="fixed z-50 min-w-48 max-h-[60vh] overflow-y-auto py-1 bg-surface-container-lowest border border-outline-variant rounded-lg shadow-lg">
           {items.map((item) => (
-            <button key={item.ariaLabel} type="button" role="menuitem" tabIndex={-1} aria-label={item.ariaLabel}
-              className="w-full h-8 px-3 flex items-center gap-space-sm text-left font-body-sm text-body-sm text-on-surface whitespace-nowrap hover:bg-surface-container focus-visible:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-              onClick={() => { close(); item.onSelect() }}>
-              <Icon name={item.icon} size={16} className="text-secondary" />
+            <button key={item.ariaLabel} type="button" role="menuitem" tabIndex={-1} aria-label={item.ariaLabel} aria-disabled={item.disabled || undefined}
+              className={`w-full h-8 max-sm:h-11 px-3 flex items-center gap-space-sm text-left font-body-sm text-body-sm whitespace-nowrap hover:bg-surface-container focus-visible:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${item.destructive ? 'text-error' : 'text-on-surface'} ${item.disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+              onClick={() => { if (item.disabled) return; close(); item.onSelect() }}>
+              <Icon name={item.icon} size={16} className={item.destructive ? 'text-error' : 'text-secondary'} />
               {item.label}
             </button>
           ))}

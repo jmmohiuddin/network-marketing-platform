@@ -44,7 +44,7 @@ export function SignOutButton({ realm, tenant = null }: { readonly realm: Realm;
     <span className="relative flex items-center">
       {/* sc_01 sign-out control, with its text shown: only search, close and more may be icon-only. */}
       <button type="button" aria-busy={busy || undefined} disabled={busy} onClick={signOut}
-        className={`flex items-center gap-space-xs p-1 text-secondary hover:text-error hover:bg-error-container rounded transition-colors disabled:opacity-60 ${FOCUS_RING}`}>
+        className={`flex items-center gap-space-xs shrink-0 whitespace-nowrap p-1 text-secondary hover:text-error hover:bg-error-container rounded transition-colors disabled:opacity-60 ${FOCUS_RING}`}>
         <Icon name={busy ? 'sync' : 'logout'} size={18} className={busy ? 'motion-safe:animate-spin' : undefined} />
         <span className="font-body-sm text-body-sm">Sign out</span>
       </button>

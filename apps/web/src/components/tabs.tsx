@@ -10,6 +10,8 @@ export interface TabItem {
   readonly count?: number
   /** What the count counts ("undecided"), read after it and shown on hover when the label alone does not say. */
   readonly countLabel?: string
+  /** attention colours the count: something in this tab needs the user. */
+  readonly tone?: 'attention'
 }
 
 export interface TabsProps {
@@ -21,6 +23,8 @@ export interface TabsProps {
   readonly selected: string
   /** Keep the selection in the URL (?tab=...), so links reproduce the view. */
   readonly onSelect: (id: string) => void
+  /** Below 640 px show the tabs as one native select (a long tab list would wrap into rows of buttons). */
+  readonly phoneSelect?: boolean
 }
 
 /** Arrow keys wrap, Home/End jump: the APG tabs keyboard model (also used by SegmentedControl). */
@@ -37,7 +41,7 @@ const SELECTED = 'font-semibold text-primary border-b-2 border-primary bg-surfac
 const IDLE = 'font-medium text-secondary hover:text-on-surface border-b-2 border-transparent'
 
 /** Page tabs (sc_01 l.214): peer views of one object, never steps. One tab stop; arrow keys move and select. */
-export function Tabs({ label, idPrefix, tabs, selected, onSelect }: TabsProps) {
+export function Tabs({ label, idPrefix, tabs, selected, onSelect, phoneSelect = false }: TabsProps) {
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const next = targetIndex(event.key, index, tabs.length)
@@ -48,8 +52,17 @@ export function Tabs({ label, idPrefix, tabs, selected, onSelect }: TabsProps) {
     onSelect(tab.id)
   }
   return (
-    // Wraps instead of scrolling: a tab out of view gave no sign that it existed (BUG-034).
-    <div className="flex flex-wrap items-center gap-1 px-space-md pt-space-sm bg-surface-container-low rounded-t-xl" role="tablist" aria-label={label}>
+    <>
+    {phoneSelect && (
+      <div className="sm:hidden px-space-md py-space-sm bg-surface-container-low rounded-t-xl">
+        <select aria-label={label} value={selected} onChange={(event) => onSelect(event.target.value)}
+          className={`w-full h-11 px-space-sm rounded bg-surface-bright border border-outline-variant font-body-lg text-body-lg text-on-surface ${FOCUS_RING}`}>
+          {tabs.map((tab) => <option key={tab.id} value={tab.id}>{tab.label}{tab.count === undefined ? '' : ` (${tab.count}${tab.countLabel === undefined ? '' : ` ${tab.countLabel}`})`}</option>)}
+        </select>
+      </div>
+    )}
+    {/* Wraps instead of scrolling: a tab out of view gave no sign that it existed (BUG-034). */}
+    <div className={`${phoneSelect ? 'hidden sm:flex' : 'flex'} flex-wrap items-center gap-1 px-space-md pt-space-sm bg-surface-container-low rounded-t-xl`} role="tablist" aria-label={label}>
       {tabs.map((tab, index) => {
         const isSelected = tab.id === selected
         return (
@@ -72,7 +85,7 @@ export function Tabs({ label, idPrefix, tabs, selected, onSelect }: TabsProps) {
             {tab.label}
             {tab.count !== undefined && ' '}
             {tab.count !== undefined && (
-              <span className="ml-1 inline-flex items-center px-1.5 rounded-full text-[10px] font-semibold bg-secondary-container text-on-secondary-container" title={tab.countLabel === undefined ? undefined : `${tab.count} ${tab.countLabel}`}>
+              <span className={`ml-1 inline-flex items-center justify-center min-w-5 px-1.5 rounded-full text-[11px] font-semibold ${tab.tone === 'attention' ? 'bg-amber-100 text-amber-900' : 'bg-secondary-container text-on-secondary-container'}`} title={tab.countLabel === undefined ? undefined : `${tab.count} ${tab.countLabel}`}>
                 {tab.count}
                 {tab.countLabel !== undefined && ' '}
                 {tab.countLabel !== undefined && <span className="sr-only">{tab.countLabel}</span>}
@@ -82,6 +95,7 @@ export function Tabs({ label, idPrefix, tabs, selected, onSelect }: TabsProps) {
         )
       })}
     </div>
+    </>
   )
 }
 

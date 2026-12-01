@@ -14,7 +14,7 @@ export interface SegmentOption {
 export interface SegmentedControlProps {
   /** Names the choice ("Tree kind"). */
   readonly label: string
-  /** 2 to 4 options. */
+  /** 2 to 5 options (a sixth is a select). */
   readonly options: readonly SegmentOption[]
   readonly value: string
   readonly onChange: (value: string) => void

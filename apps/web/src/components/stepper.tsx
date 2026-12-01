@@ -23,8 +23,27 @@ const DOT: Readonly<Record<StepStatus, string>> = {
   todo: 'bg-surface-container-high text-secondary',
 }
 
-/** sc_16 l.51 step pipeline: horizontal from md, stacked (vertical) on phones. Status is text, not only colour. */
-export function Stepper({ label, steps }: { readonly label: string; readonly steps: readonly Step[] }) {
+/**
+ * sc_16 l.51 step pipeline: horizontal from md, stacked (vertical) on phones. Status is text, not only colour.
+ * variant "line": one quiet wrapping line of the steps (the current one in weight), for pages where the pipeline is
+ * context, not the task. Future steps stay at full text contrast: dimming by opacity fails WCAG 1.4.3.
+ */
+export function Stepper({ label, steps, variant = 'cards' }: { readonly label: string; readonly steps: readonly Step[]; readonly variant?: 'cards' | 'line' }) {
+  if (variant === 'line') {
+    return (
+      <ol aria-label={label} className="flex flex-wrap items-center gap-x-space-xs gap-y-space-xxs font-body-sm text-body-sm text-secondary">
+        {steps.map((step, index) => (
+          <li key={step.label} aria-current={step.status === 'current' ? 'step' : undefined} className="inline-flex items-center gap-space-xs">
+            {index > 0 && <Icon name="chevron_right" size={14} className="text-outline" />}
+            <span className={step.status === 'current' ? 'font-semibold text-primary' : step.status === 'blocked' ? 'text-error font-medium' : step.status === 'done' ? 'text-on-surface' : ''}>
+              {step.label}<span className="sr-only"> ({STATUS_TEXT[step.status]})</span>
+            </span>
+            {step.status === 'done' && <Icon name="check" size={14} className="text-tertiary-container" />}
+          </li>
+        ))}
+      </ol>
+    )
+  }
   return (
     <ol aria-label={label} className="grid grid-cols-1 md:grid-flow-col md:auto-cols-fr gap-space-xs bg-surface-container-lowest rounded-lg p-space-sm shadow-sm">
       {steps.map((step, index) => {

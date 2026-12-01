@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { Icon } from './icon'
 
@@ -13,17 +14,21 @@ export interface KpiCardProps {
   readonly icon?: string
   /** Bottom strip: a label and a mono value (sc_01 "Cut-off lock"). */
   readonly footer?: { readonly label: string; readonly value: ReactNode }
+  /** Make the whole card a link to where the figure comes from (the label becomes the link and stretches over the card). */
+  readonly href?: string
   /** Extra content under the value (a Sparkline, a MeterBar). */
   readonly children?: ReactNode
 }
 
 /** sc_01 l.123 KPI card. Put cards in `grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-space-md`. */
-export function KpiCard({ label, value, unit, delta, detail, icon, footer, children }: KpiCardProps) {
+export function KpiCard({ label, value, unit, delta, detail, icon, footer, href, children }: KpiCardProps) {
   return (
     <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm relative overflow-hidden flex flex-col justify-between">
       <div className="flex items-start justify-between gap-space-sm">
         <div className="flex flex-col min-w-0">
-          <span className="font-caption text-caption text-secondary uppercase tracking-wider">{label}</span>
+          {href === undefined
+            ? <span className="font-caption text-caption text-secondary uppercase tracking-wider">{label}</span>
+            : <Link href={href} className="font-caption text-caption text-secondary uppercase tracking-wider hover:text-primary hover:underline after:absolute after:inset-0 after:content-[''] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary rounded">{label}</Link>}
           <div className="flex items-baseline gap-2 mt-1">
             <span className="font-title-md text-title-md text-on-surface font-bold tabular-nums">{value ?? '—'}</span>
             {unit !== undefined && value !== null && <span className="font-body-sm text-body-sm text-secondary">{unit}</span>}
