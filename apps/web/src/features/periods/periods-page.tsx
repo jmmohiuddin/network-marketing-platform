@@ -72,12 +72,14 @@ function CalendarView({ calendarId }: { readonly calendarId: string | null }) {
   const calendar = calendars.find((candidate) => candidate.id === calendarId)
   const first = calendars[0]?.id
   const allPeriods = calendar === undefined ? [] : list.data?.periods ?? []
-  // No (or an unknown) calendar in the URL: the one chosen last, else the first, so the URL always names the calendar shown.
+  // No (or an unknown) calendar in the URL: the one chosen last, else the first whose market is live (a draft market has no
+  // periods to work on), else the first, so the URL always names the calendar shown. Waits for the markets to answer (or fail).
   useEffect(() => {
-    if (calendar !== undefined || first === undefined) return
-    const chosen = readRemembered(CALENDAR_CHOICE, calendars.map((candidate) => candidate.id)) ?? first
+    if (calendar !== undefined || first === undefined || (markets.data === null && markets.error === null)) return
+    const live = calendars.find((candidate) => markets.data?.find((market) => market.id === candidate.market.id)?.state === 'live')?.id
+    const chosen = readRemembered(CALENDAR_CHOICE, calendars.map((candidate) => candidate.id)) ?? live ?? first
     router.replace(`${pathname}?calendar=${chosen}`)
-  }, [calendar, first, calendars, pathname, router])
+  }, [calendar, first, calendars, markets.data, markets.error, pathname, router])
   // The target comes from the newest page, so paging the table never moves the status band and run details.
   // shortcut: only the newest page (50 periods) is searched for the oldest pending period; add a server-side target to the period list when a calendar can have more pending periods than that.
   const head = useResource<PeriodList>(pages.cursor === undefined ? null : '/v1/periods', { calendar_id: calendarId ?? undefined }, busyPeriods)

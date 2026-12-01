@@ -224,6 +224,17 @@ describe('PeriodsPage (SC-01)', () => {
     expect(within(table).queryByText('Before cut-off')).toBeNull()
   })
 
+  it('opens on the first calendar of a live market when none is remembered, not on a draft market’s', async () => {
+    const draft = { ...CALENDAR, id: '00000000-0000-4000-8000-0000000ca1e2', name: 'AT monthly', market: { id: 'm2', code: 'AT' } }
+    navigation.search = ''
+    window.localStorage.removeItem('nmp.choice.periods.calendar')
+    renderAs(ANALYST, <PeriodsPage />, fetchByRoute({
+      'GET /v1/periods': () => json(200, { data: { calendars: [draft, CALENDAR], periods: [M3] }, meta: { next_cursor: null } }),
+      'GET /v1/markets': () => ok([{ ...MARKET, id: 'm2', code: 'AT', state: 'implementation' }, MARKET]),
+    }))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}`))
+  })
+
   it('remembers the calendar last chosen and opens on it when the URL names none', async () => {
     const other = { ...CALENDAR, id: '00000000-0000-4000-8000-0000000ca1e1', name: 'AT monthly', market: { id: 'm2', code: 'AT' } }
     const fetchMock = fetchByRoute({
@@ -233,19 +244,20 @@ describe('PeriodsPage (SC-01)', () => {
     navigation.search = ''
     window.localStorage.removeItem('nmp.choice.periods.calendar')
     const first = renderAs(ANALYST, <PeriodsPage />, fetchMock)
-    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${other.id}`))
+    // Nothing remembered yet: the first calendar whose market is live (DE), not the first returned.
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}`))
     first.unmount()
-    navigation.search = `calendar=${other.id}`
+    navigation.search = `calendar=${CAL}`
     renderAs(ANALYST, <PeriodsPage />, fetchMock)
-    await userEvent.click(await screen.findByRole('radio', { name: 'DE monthly' }))
-    expect(window.localStorage.getItem('nmp.choice.periods.calendar')).toBe(CAL)
-    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}`)
-    // A later visit with no calendar in the URL opens on the remembered one, not the first.
+    await userEvent.click(await screen.findByRole('radio', { name: 'AT monthly' }))
+    expect(window.localStorage.getItem('nmp.choice.periods.calendar')).toBe(other.id)
+    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${other.id}`)
+    // A later visit with no calendar in the URL opens on the remembered one, not the live default.
     cleanup()
     navigation.router.replace.mockReset()
     navigation.search = ''
     renderAs(ANALYST, <PeriodsPage />, fetchMock)
-    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith(`/periods?calendar=${CAL}`))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith(`/periods?calendar=${other.id}`))
     window.localStorage.removeItem('nmp.choice.periods.calendar')
   })
 
