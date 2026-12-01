@@ -92,6 +92,6 @@ describe('BUG-121 a market sign-off holder decides a filing requirement', () => 
     renderAs(officer, <SettingsPage />, routes({}, { 'GET /v1/setting-change-requests': () => ok([request]) }))
     const card = (await screen.findByText('Waiting for market sign-off approval')).closest('li')!
     expect(within(card).getByRole('button', { name: 'Approve' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Save new version with effective date' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Change a setting' })).toBeNull()
   })
 })

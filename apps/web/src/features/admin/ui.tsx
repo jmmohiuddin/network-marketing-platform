@@ -42,15 +42,15 @@ export interface NoticeCardProps {
 }
 
 /**
- * sc_28 / sc_14 statutory notice card: left accent bar, icon tile, title, explanation. The first card of the page, so
- * it carries the visual harness's card test id. Only product rules go here, never certification claims.
+ * sc_28 / sc_14 statutory notice card: icon tile, title, explanation, on a surface with a full hairline border (no
+ * one-sided accent bar: craft floor). It carries the visual harness's card test id. Only product rules go here, never
+ * certification claims. Prefer a one-sentence page summary; keep a notice only for a rule that must stay visible.
  */
 export function NoticeCard({ icon, title, heading = 'p', children }: NoticeCardProps) {
   const Title = heading
   return (
-    <div data-testid="card" className="rounded bg-surface-container-lowest p-space-md shadow-sm relative overflow-hidden">
-      <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary" />
-      <div className="flex items-start gap-space-md pl-space-xs">
+    <div data-testid="card" className="rounded-lg border border-outline-variant bg-surface-container-lowest p-space-md">
+      <div className="flex items-start gap-space-md">
         <div className="w-8 h-8 rounded bg-surface-container flex items-center justify-center shrink-0 text-primary">
           <Icon name={icon} size={20} />
         </div>

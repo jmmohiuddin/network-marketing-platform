@@ -222,7 +222,7 @@ export function GateInspector({ marketId, item, locked, limits, providers, onRec
             {item.detail?.version == null || !('label' in item.detail.version)
               ? 'No participant agreement version is published for this market yet. '
               : `Current version ${item.detail.version.label}, published ${formatDateTime(item.detail.version.published_at)}. `}
-            Versions are published in <Link className="text-primary underline" href="/settings#agreements-title">Settings</Link>; this item completes itself once one is.
+            Versions are published in <Link className="text-primary underline" href="/settings?tab=agreements#agreements-title">Settings</Link>; this item completes itself once one is.
           </p>
         )}
         {item.item === 'pack_rules' && (

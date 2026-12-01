@@ -73,7 +73,7 @@ describe('SC-29 disputes, privacy requests and the portal', () => {
     })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Change privacy request deadlines' }))
-    const dialog = screen.getByRole('dialog', { name: 'Save new version with effective date' })
+    const dialog = screen.getByRole('dialog', { name: 'Change privacy request deadlines' })
     expect(within(dialog).getByText('Needs DPO approval')).toBeTruthy()
     await user.type(await within(dialog).findByLabelText(/^DE \(days\)/), '30')
     await user.type(within(dialog).getByLabelText(/^Escalate days before the deadline/), '5')
