@@ -22,7 +22,7 @@ export interface SegmentedControlProps {
   readonly touch?: boolean
 }
 
-const ITEM = `flex-1 text-center flex items-center justify-center gap-1 transition-all ${FOCUS_RING}`
+const ITEM = `flex-1 text-center flex items-center justify-center gap-1 whitespace-nowrap transition-all ${FOCUS_RING}`
 const LOOK = {
   // sc_07 l.50
   desk: { group: 'inline-flex h-8 bg-surface-container-lowest p-0.5 rounded shadow-sm', item: 'px-2.5 py-1 font-body-sm text-body-sm rounded', checked: 'bg-primary text-on-primary shadow-sm' },

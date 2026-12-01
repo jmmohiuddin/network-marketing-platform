@@ -94,7 +94,7 @@ export function RowMenu({ label, items, busy = false, text, icon }: {
     <>
       {text === undefined ? (
         <button ref={trigger} type="button" title="More actions" aria-label={label} aria-haspopup="menu" aria-expanded={place !== null} aria-controls={place === null ? undefined : id} aria-busy={busy || undefined}
-          className={`relative h-7 w-7 shrink-0 text-secondary hover:text-on-surface hover:bg-surface-container rounded inline-flex items-center justify-center ${FOCUS_RING}`} onClick={toggle}>
+          className={`relative h-7 w-7 max-sm:h-11 max-sm:w-11 shrink-0 text-secondary hover:text-on-surface hover:bg-surface-container rounded inline-flex items-center justify-center ${FOCUS_RING}`} onClick={toggle}>
           <Icon name={busy ? 'sync' : 'more_vert'} size={16} className={busy ? 'motion-safe:animate-spin' : undefined} />
         </button>
       ) : (

@@ -230,7 +230,7 @@ function OrdersTable({ query, columns, density, selected, hrefOf, filtered, onCl
       rowKey={(row) => row.id}
       loading={list.loading}
       error={tableError(list)}
-      rowHref={(row) => hrefOf(row.id)}
+      rowHref={(row) => hrefOf(row.id)} rowHrefScroll={false}
       empty={filtered
         ? { title: 'No orders match these filters.', icon: 'search_off', action: <Button onClick={onClear}>Clear filters</Button> }
         : { title: 'No orders yet.', icon: 'shopping_bag', description: 'Orders arrive from your connected stores and systems.', action: can('integration.read') ? <LinkButton href="/settings/integrations">Open integrations</LinkButton> : undefined }}

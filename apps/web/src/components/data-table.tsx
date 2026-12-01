@@ -57,6 +57,8 @@ export interface DataTableProps<T> {
    * own) and stretches over the row, so the click target is the row, not a 16 px word. Null leaves a row unlinked.
    */
   readonly rowHref?: (row: T) => string | null
+  /** false keeps the scroll position when the link only opens a panel on the same page (a docked or drawer inspector). */
+  readonly rowHrefScroll?: boolean
   /** The row shown as selected (sc_01 `bg-primary-fixed/20`). */
   readonly selectedKey?: string
   /** Inside a card that already draws the surface (TableSection, a panel, a dialog): no own card background, radius or shadow. */
@@ -110,7 +112,7 @@ function useScrollsSideways() {
  * Data table (sc_01 l.248): cursor pages, loading skeleton, empty and error states. The first column names the
  * row (a th) and should hold its link.
  */
-export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = true, stickyFirstColumn = false, selectedKey, rowHref, bare = false }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = true, stickyFirstColumn = false, selectedKey, rowHref, rowHrefScroll = true, bare = false }: DataTableProps<T>) {
   const role = (name: string) => (stackOnPhone ? name : undefined)
   const { ref: scroller, scrolls } = useScrollsSideways()
   const cellClass = (column: DataTableColumn<T>, first: boolean, blank: boolean) => [
@@ -155,7 +157,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
           {columns.map((column, index) => {
             const value = column.cell(row)
             if (index === 0) {
-              const title = href === null ? value : <Link href={href} className="text-primary hover:underline after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary">{value}</Link>
+              const title = href === null ? value : <Link href={href} scroll={rowHrefScroll} className="text-primary hover:underline after:absolute after:inset-0 after:content-[''] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary">{value}</Link>
               return <th key={column.key} scope="row" role={role('rowheader')} className={`${cellClass(column, true, false)} font-semibold`} data-label={label(column, index)}>{title}</th>
             }
             return <td key={column.key} role={role('cell')} className={cellClass(column, false, isBlank(value))} data-label={label(column, index)}>{value}</td>
