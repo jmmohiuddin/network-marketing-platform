@@ -82,7 +82,8 @@ describe('withholding on the run review (BUG-131)', () => {
     expect(navigation.router.replace).toHaveBeenLastCalledWith('/periods/per-m2/runs/run-m2/review?tab=withholding')
     await userEvent.click(screen.getByRole('button', { name: 'Commit run' }))
     const dialog = await screen.findByRole('dialog', { name: 'Commit run' })
-    expect(within(dialog).getByText('Withheld').nextElementSibling?.textContent).toBe(moneyText('480', 'EUR', 2))
+    // The dialog says the totals once, in a sentence, instead of repeating the page's five figures as tiles.
+    expect(within(dialog).getByTestId('commit-summary').textContent).toBe(`Commit ${moneyText('4700', 'EUR', 2)} to 2 payees (3 lines, ${moneyText('480', 'EUR', 2)} withheld).`)
   })
 
   it('lists each payee’s withholding with rule title, rate and basis', async () => {
@@ -107,6 +108,7 @@ describe('withholding on the run review (BUG-131)', () => {
 
 describe('RunReviewPage (SC-02)', () => {
   it('shows KPIs and the variance, and never says "post"', async () => {
+    navigation.search = 'tab=variance'
     renderAs(FINANCE, <RunReviewPage periodId="per-m2" runId="run-m2" />, routes(RUN))
     const kpis = await screen.findByTestId('kpis')
     expect(kpis.textContent).toContain(moneyText('4700', 'EUR', 2))
@@ -309,5 +311,52 @@ describe('RunReviewPage B4 (D-B4-24, BUG-093)', () => {
     const link = await screen.findByRole('link', { name: 'Adjustment case' })
     expect(link.getAttribute('href')).toBe('/cases?type=adjustment&subject_type=position&subject_id=pos-b')
     expect(screen.getAllByText('Manual adjustment').length).toBeGreaterThan(0)
+  })
+})
+
+describe('RunReviewPage decision surface (REV1, REV2)', () => {
+  it('opens on the exceptions when some block the commit, counts the blocking ones and says where it stands', async () => {
+    renderAs(FINANCE, <RunReviewPage periodId="per-m2" runId="run-m2" />, routes(RUN))
+    const tabs = await screen.findByRole('tablist', { name: 'Run review' })
+    // REVIEW has one blocking and one information exception: the badge counts the blocking one, not both.
+    const exceptions = within(tabs).getByRole('tab', { name: /Exceptions 1 blocking/ })
+    expect(exceptions.getAttribute('aria-selected')).toBe('true')
+    // The checkbox of the blocking exception is on screen without a tab click; the information item is folded away.
+    expect(screen.getByRole('checkbox', { name: /Line amount 2400/ })).toBeTruthy()
+    expect(screen.getByText('1 more, no action')).toBeTruthy()
+    // The status line and the approval bar say how many are acknowledged; Commit run stays available (the server decides).
+    expect(screen.getByText('0 of 1 blocking acknowledged')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('0 of 1 blocking exceptions acknowledged')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Commit run' }) as HTMLButtonElement).disabled).toBe(false)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Line amount 2400/ }))
+    expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('1 of 1 blocking exceptions acknowledged')).toBeTruthy()
+  })
+
+  it('keeps the gate in view on the other tabs: a status line with the count and a way back to the exceptions', async () => {
+    navigation.search = 'tab=variance'
+    renderAs(FINANCE, <RunReviewPage periodId="per-m2" runId="run-m2" />, routes(RUN))
+    await screen.findByRole('button', { name: 'Show exceptions' })
+    const status = screen.getAllByRole('status').map((node) => node.textContent).join(' ')
+    expect(status).toContain('1 blocking exception must be acknowledged before this run can be committed: 0 of 1 acknowledged.')
+    await userEvent.click(screen.getByRole('button', { name: 'Show exceptions' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/periods/per-m2/runs/run-m2/review?tab=exceptions')
+  })
+
+  it('opens on the variance when nothing blocks, and badges the information exceptions as such', async () => {
+    const quiet = { ...REVIEW, exceptions: REVIEW.exceptions.filter((exception) => !exception.blocking) }
+    renderAs(FINANCE, <RunReviewPage periodId="per-m2" runId="run-m2" />, routes(RUN, { 'GET /v1/runs/run-m2/review': () => ok(quiet) }))
+    const tabs = await screen.findByRole('tablist', { name: 'Run review' })
+    expect(within(tabs).getByRole('tab', { name: /Variance/ }).getAttribute('aria-selected')).toBe('true')
+    expect(within(tabs).getByRole('tab', { name: /Exceptions 1 information/ })).toBeTruthy()
+    expect(screen.queryByText(/must be acknowledged before this run can be committed/)).toBeNull()
+  })
+
+  it('asks for the acknowledgement again in the commit dialog and does not repeat the five totals as tiles', async () => {
+    renderAs(FINANCE, <RunReviewPage periodId="per-m2" runId="run-m2" />, routes(RUN))
+    await userEvent.click(await screen.findByRole('button', { name: 'Commit run' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Commit run' })
+    expect(within(dialog).queryByText('Run totals')).toBeNull()
+    expect(within(dialog).getByRole('checkbox', { name: /Line amount 2400/ })).toBeTruthy()
+    expect(within(dialog).getByText(/Blocking exceptions \(0 of 1 acknowledged\)/)).toBeTruthy()
   })
 })
