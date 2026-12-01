@@ -53,6 +53,7 @@ describe('FirebaseSignIn', () => {
   beforeEach(() => {
     navigation.search = ''
     navigation.leavePage.mockClear()
+    window.localStorage.clear() // the company used last is remembered on the device
     for (const mock of Object.values(firebase)) if (typeof mock === 'function') mock.mockClear()
     firebase.signInWithPopup.mockImplementation(async () => ({ user: firebase.user }))
   })
@@ -78,8 +79,9 @@ describe('FirebaseSignIn', () => {
     const fetchMock = fetchReturning(ok(CONFIG))
     renderWithProviders(<SignInForm realm="tenant" firebase />, fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Continue with Google' }))
-    expect(screen.getByRole('alert').textContent).toContain('Enter your company sign-in name.')
+    expect(screen.getByText('Enter your company sign-in name.')).toBeTruthy() // one mistake: on its field, no summary
     expect(screen.getByLabelText('Company').getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(screen.getByLabelText('Company'))
     expect(firebase.signInWithPopup).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
