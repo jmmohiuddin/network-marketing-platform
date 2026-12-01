@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorText, formatDecimal, formatDecimalMoney, formatMoney, isoDay, keyLabel, l10n, noticeView, paidAsText, payoutState, percentText, rateText, requirementText, withholdingLabel, withholdingNote } from './format'
+import { errorText, formatDecimal, formatDecimalMoney, formatMoney, isoDay, keyLabel, l10n, noticeView, paidAsText, payoutLine, payoutState, percentText, rateText, requirementText, withholdingLabel, withholdingNote } from './format'
 import { ApiError } from '../../lib/api'
 import { translator } from './i18n'
 
@@ -52,7 +52,9 @@ describe('portal words (BUG-112, BUG-114, BUG-119)', () => {
     expect(de.day('2026-11-20T23:30:00.000Z')).toBe('21.11.2026')
     expect(de.date('2026-08-01')).toBe('01.08.2026')
     expect(l10n('en', 'Europe/Berlin', translator('en')).day('2026-11-20T23:30:00.000Z')).toBe('Nov 21, 2026')
-    expect(de.period('2026-07-31T22:00:00.000Z', '2026-08-31T22:00:00.000Z')).toBe('01.08.2026 – 31.08.2026')
+    // A whole calendar month in the market zone reads as its name; any other period as its first and last day.
+    expect(de.period('2026-07-31T22:00:00.000Z', '2026-08-31T22:00:00.000Z')).toBe('August 2026')
+    expect(de.period('2026-07-31T22:00:00.000Z', '2026-09-30T22:00:00.000Z')).toBe('01.08.2026 – 30.09.2026')
   })
 
   it('words first bank details without "changed from none"', () => {
@@ -97,7 +99,7 @@ describe('statement withholding row (B-MKT §2.2)', () => {
     expect(withholdingLabel({ rate: '0.020000', rate_basis: 'rate' }, words)).toBe(`Einbehaltene Steuer (2${NBSP}%)`)
     // BUG-138: no duty shows no rate at all, never "(0 %)".
     expect(withholdingLabel({ rate: '0.000000', rate_basis: 'no_duty' }, words)).toBe('Einbehaltene Steuer')
-    expect(withholdingLabel(null, l10n('en', 'UTC', translator('en')))).toBe('Withheld')
+    expect(withholdingLabel(null, l10n('en', 'UTC', translator('en')))).toBe('Tax withheld')
     expect(withholdingNote('no_duty', words.t)).toBe('Keine Steuerabzugspflicht')
     expect(withholdingNote('missing_id_rate', en)).toBe('No tax id: higher rate')
     expect(withholdingNote('below_threshold', en)).toBe('Below threshold')
@@ -112,5 +114,53 @@ describe('errors by code (never the API message)', () => {
     expect(errorText(new ApiError(500, 'INTERNAL', 'API words', null, 'req-1'), en)).toBe('Something went wrong. Try again later. Reference: req-1')
     expect(errorText(new ApiError(409, 'SOMETHING_NEW', 'API words'), en)).toBe('Something went wrong. Try again.')
     expect(errorText(new Error('x'), en)).toBe('Something went wrong. Try again.')
+  })
+})
+
+describe('period label (whole calendar months in the market zone)', () => {
+  const en = l10n('en', 'Europe/Berlin', translator('en'))
+  const de = l10n('de', 'Europe/Berlin', translator('de'))
+
+  it('names a month from local midnight to local midnight, across the clock change and the new year', () => {
+    expect(en.period('2026-09-30T22:00:00.000Z', '2026-10-31T23:00:00.000Z')).toBe('October 2026')
+    expect(de.period('2026-09-30T22:00:00.000Z', '2026-10-31T23:00:00.000Z')).toBe('Oktober 2026')
+    // March 2026 loses an hour (CET to CEST): start 00:00 CET, end 00:00 CEST.
+    expect(en.period('2026-02-28T23:00:00.000Z', '2026-03-31T22:00:00.000Z')).toBe('March 2026')
+    expect(de.period('2026-11-30T23:00:00.000Z', '2026-12-31T23:00:00.000Z')).toBe('Dezember 2026')
+    expect(en.period('2026-12-31T23:00:00.000Z', '2027-01-31T23:00:00.000Z')).toBe('January 2027')
+    expect(l10n('en', 'UTC', translator('en')).period('2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z')).toBe('December 2026')
+  })
+
+  it('keeps the range for a 28-day period, a two-month period and a period not starting at local midnight', () => {
+    expect(en.period('2026-09-30T22:00:00.000Z', '2026-10-28T22:00:00.000Z')).toBe('Oct 1, 2026 – Oct 28, 2026')
+    expect(en.period('2026-09-30T22:00:00.000Z', '2026-11-30T23:00:00.000Z')).toBe('Oct 1, 2026 – Nov 30, 2026')
+    expect(en.period('2026-10-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')).toBe('Oct 1, 2026 – Nov 1, 2026')
+  })
+})
+
+describe('payout line (where the money is, never an estimated date)', () => {
+  const words = l10n('en', 'Europe/Berlin', translator('en'))
+  const settled = { state: 'settled', terminal_at: '2026-10-06T10:00:00.000Z', masked: 'DE•• 3000' }
+  const line = (input: Partial<Parameters<typeof payoutLine>[0]>) => payoutLine({ state: 'none', netMinor: '139600', ...input }, words)
+
+  it('says paid with the day it settled, on its way, returned and failed with the account', () => {
+    expect(line({ state: 'settled', instructions: [settled] })).toEqual({ tone: 'good', text: 'Paid on Oct 6, 2026 to account DE•• 3000' })
+    expect(line({ state: 'settled', instructions: [{ ...settled, terminal_at: null }] }).text).toBe('Paid to account DE•• 3000')
+    expect(line({ state: 'in_transit', instructions: [{ ...settled, state: 'instructed', terminal_at: null }] })).toEqual({ tone: 'progress', text: 'On its way to account DE•• 3000' })
+    expect(line({ state: 'returned', instructions: [{ ...settled, state: 'returned' }] })).toEqual({ tone: 'danger', text: 'Payout to account DE•• 3000 was returned by the bank' })
+    expect(line({ state: 'failed', instructions: [{ ...settled, state: 'cancelled' }] }).text).toBe('Payout to account DE•• 3000 failed')
+  })
+
+  it('says several payouts when the states or the accounts differ', () => {
+    expect(line({ state: 'mixed', instructions: [settled, { ...settled, state: 'instructed', terminal_at: null }] }).text).toBe('Several payouts. Your statement shows each one.')
+    expect(line({ state: 'settled', instructions: [settled, { ...settled, masked: 'DE•• 1111' }] }).text).toBe('Several payouts. Your statement shows each one.')
+  })
+
+  it('says paused only when a blocker stops a payout that is due, and no payout due for nothing owed', () => {
+    expect(line({ blockers: [{ reason: 'tax_profile_missing' }] })).toEqual({ tone: 'attention', text: 'Payout paused' })
+    expect(line({ netMinor: '0', blockers: [{ reason: 'hold' }] })).toEqual({ tone: 'neutral', text: 'No payout due' })
+    expect(line({ netMinor: null }).text).toBe('No payout due')
+    expect(line({})).toEqual({ tone: 'neutral', text: 'Not paid out yet' })
+    expect(payoutLine({ state: 'settled', netMinor: '2300', instructions: [settled] }, l10n('de', 'Europe/Berlin', translator('de'))).text).toBe('Ausgezahlt am 06.10.2026 auf Konto DE•• 3000')
   })
 })
