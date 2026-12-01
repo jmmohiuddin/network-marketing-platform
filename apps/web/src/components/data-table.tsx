@@ -1,7 +1,7 @@
 'use client'
 
-import type { ReactNode } from 'react'
-import { Button } from './button'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button, FOCUS_RING } from './button'
 import { Icon } from './icon'
 import { EmptyState } from './states'
 
@@ -33,14 +33,15 @@ export interface DataTableProps<T> {
   /** A failed load: the message and a retry that keeps the current filters. */
   readonly error?: { readonly message: string; readonly onRetry: () => void } | null
   /** First use: what will appear and the first action. No results: say so and offer to clear filters. */
-  readonly empty: { readonly title: string; readonly action?: ReactNode }
+  readonly empty: { readonly title: string; readonly description?: ReactNode; readonly icon?: string; readonly action?: ReactNode }
   /** Cursor pagination (useCursorPages): Previous and Next only, no page numbers. */
   readonly pagination?: Pagination
   /** comfortable 44 px rows, compact 32 px. */
   readonly density?: 'comfortable' | 'compact'
   /**
-   * Below 640 px each row becomes a card of "header: value" lines instead of scrolling sideways (approvals usable
-   * on phones). Explicit roles keep the table semantics that display: block would drop.
+   * Below 640 px each row becomes a card (first column as its title, then "header: value" lines) instead of scrolling
+   * sideways, so every table is usable on a phone. Default on; pass false only for a table that is meant to be read as
+   * a grid. Explicit roles keep the table semantics that display: block would drop.
    */
   readonly stackOnPhone?: boolean
   /** The first column stays visible while the table scrolls sideways (md and up). */
@@ -54,6 +55,7 @@ export interface DataTableProps<T> {
 const SKELETON_ROWS = 5
 const PAD: Readonly<Record<'comfortable' | 'compact', string>> = { comfortable: 'py-2.5 px-3', compact: 'py-1.5 px-3' }
 const STACK_CELL = 'max-sm:flex max-sm:justify-between max-sm:gap-space-sm max-sm:px-0 max-sm:py-1 max-sm:text-right max-sm:before:content-[attr(data-label)] max-sm:before:font-caption max-sm:before:text-caption max-sm:before:text-secondary max-sm:before:text-left'
+const STACK_TITLE = 'max-sm:block max-sm:px-0 max-sm:pt-0 max-sm:pb-1 max-sm:text-left'
 const STICKY = 'md:sticky md:left-0 md:z-10 md:bg-inherit'
 
 /** sc_01 l.417 footer: range text, then Previous / Next icon buttons. */
@@ -74,17 +76,36 @@ export function PaginationBar({ label, pagination, busy = false }: { readonly la
   )
 }
 
+/** True while the element scrolls sideways: a scrollable region must be reachable by keyboard (WCAG 2.1.1). */
+function useScrollsSideways() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => {
+    const element = ref.current
+    if (element === null) return undefined
+    const measure = () => setScrolls(element.scrollWidth > element.clientWidth + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    if (element.firstElementChild !== null) observer.observe(element.firstElementChild)
+    return () => observer.disconnect()
+  })
+  return { ref, scrolls }
+}
+
 /**
  * Data table (sc_01 l.248): cursor pages, loading skeleton, empty and error states. The first column names the
  * row (a th) and should hold its link.
  */
-export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = false, stickyFirstColumn = false, selectedKey, bare = false }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, error = null, empty, pagination, density = 'comfortable', stackOnPhone = true, stickyFirstColumn = false, selectedKey, bare = false }: DataTableProps<T>) {
   const role = (name: string) => (stackOnPhone ? name : undefined)
+  const { ref: scroller, scrolls } = useScrollsSideways()
   const cellClass = (column: DataTableColumn<T>, first: boolean) => [
     PAD[density], 'text-on-surface align-middle',
     column.align === 'end' ? 'text-right tabular-nums' : 'text-left',
     first && stickyFirstColumn ? STICKY : '',
-    stackOnPhone ? STACK_CELL : '',
+    stackOnPhone ? (first ? STACK_TITLE : STACK_CELL) : '',
   ].filter(Boolean).join(' ')
   // Error and empty states sit under the table, outside its sideways scroll, so a wide table never clips them (BUG-072).
   function state(): ReactNode {
@@ -98,7 +119,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
         </div>
       )
     }
-    return rows.length === 0 ? <EmptyState title={empty.title} action={empty.action} plain /> : null
+    return rows.length === 0 ? <EmptyState title={empty.title} icon={empty.icon} action={empty.action} plain>{empty.description}</EmptyState> : null
   }
   function body(): ReactNode {
     if (loading) {
@@ -109,7 +130,7 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
       ))
     }
     if (error !== null) return null
-    const label = (column: DataTableColumn<T>) => (stackOnPhone ? column.header : undefined)
+    const label = (column: DataTableColumn<T>, index: number) => (stackOnPhone && index > 0 ? column.header : undefined)
     return rows.map((row) => {
       const key = rowKey(row)
       const selected = key === selectedKey
@@ -117,8 +138,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
         <tr key={key} role={role('row')} aria-current={selected ? true : undefined}
           className={`${selected ? 'bg-primary-fixed/20 hover:bg-primary-fixed/30' : 'bg-surface-container-lowest hover:bg-surface-container-low'} transition-colors${stackOnPhone ? ' max-sm:block max-sm:p-space-sm' : ''}`}>
           {columns.map((column, index) => index === 0
-            ? <th key={column.key} scope="row" role={role('rowheader')} className={`${cellClass(column, true)} font-semibold`} data-label={label(column)}>{column.cell(row)}</th>
-            : <td key={column.key} role={role('cell')} className={cellClass(column, false)} data-label={label(column)}>{column.cell(row)}</td>)}
+            ? <th key={column.key} scope="row" role={role('rowheader')} className={`${cellClass(column, true)} font-semibold`} data-label={label(column, index)}>{column.cell(row)}</th>
+            : <td key={column.key} role={role('cell')} className={cellClass(column, false)} data-label={label(column, index)}>{column.cell(row)}</td>)}
         </tr>
       )
     })
@@ -126,7 +147,8 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
   return (
     <div className={bare ? 'overflow-hidden' : 'bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden'}>
       {/* relative: absolutely positioned content (sr-only captions and labels) scrolls with the table instead of widening the page (BUG-051). */}
-      <div className="relative w-full overflow-x-auto">
+      <div ref={scroller} className={`relative w-full overflow-x-auto${scrolls ? ` ${FOCUS_RING}` : ''}`}
+        tabIndex={scrolls ? 0 : undefined} role={scrolls ? 'region' : undefined} aria-label={scrolls ? caption : undefined}>
         <table className={`w-full text-left border-collapse${stackOnPhone ? ' max-sm:block' : ''}`} role={role('table')} aria-busy={loading || undefined}>
           {/* Names the table for assistive technology; the section heading above already says it on screen (BUG-042). */}
           <caption className="sr-only">{caption}</caption>

@@ -4,13 +4,16 @@ import { Icon } from './icon'
 
 // No Stitch instance: the sc_01 card shell + one 24 px outline icon + a section-heading sentence + one action.
 const CARD = 'bg-surface-container-lowest rounded-xl shadow-sm'
-const BLOCK = 'p-16 flex flex-col items-center gap-space-sm text-center'
+const BLOCK = 'px-space-md py-space-2xl flex flex-col items-center gap-space-sm text-center'
 const ICON_TILE = 'p-2 rounded bg-surface-container text-secondary flex items-center justify-center'
 
 export interface EmptyStateProps {
   /** One sentence: what will appear here, or that nothing matched. */
   readonly title: string
+  /** Why it is empty and what to do first: one or two plain sentences under the title. */
   readonly children?: ReactNode
+  /** Material Symbols name that fits the content (default: inbox). */
+  readonly icon?: string
   /** One action at most. */
   readonly action?: ReactNode
   /** Inside a container that is already a card (a table body). */
@@ -18,12 +21,12 @@ export interface EmptyStateProps {
 }
 
 /** First use or no results: one outline icon, one sentence, one action. */
-export function EmptyState({ title, children, action, plain = false }: EmptyStateProps) {
+export function EmptyState({ title, children, icon = 'inbox', action, plain = false }: EmptyStateProps) {
   return (
     <div className={plain ? BLOCK : `${CARD} ${BLOCK}`}>
-      <span className={ICON_TILE}><Icon name="inbox" size={24} /></span>
+      <span className={ICON_TILE}><Icon name={icon} size={24} /></span>
       <p className="font-section-heading text-section-heading text-on-surface">{title}</p>
-      {children !== undefined && <div className="font-body-sm text-body-sm text-secondary">{children}</div>}
+      {children !== undefined && <div className="font-body-sm text-body-sm text-secondary max-w-prose">{children}</div>}
       {action}
     </div>
   )

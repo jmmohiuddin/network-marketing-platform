@@ -43,7 +43,7 @@ export interface PageHeaderProps {
   readonly summary?: ReactNode
   /** At most one primary button, last; secondary buttons before it. */
   readonly actions?: ReactNode
-  /** Small mono chip above the title: the period or object id. */
+  /** Small mono chip after the title (never above it): the period or object id. */
   readonly eyebrow?: ReactNode
   readonly breadcrumbs?: readonly Crumb[]
   /** The console-level title (sc_14, sc_39 draw the h1 in font-display) instead of the sc_01 title-lg. */
@@ -60,14 +60,10 @@ export function PageHeader({ title, state, summary, actions, eyebrow, breadcrumb
       {breadcrumbs !== undefined && <Breadcrumbs items={breadcrumbs} />}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
         <div className="flex flex-col min-w-0">
-          {eyebrow !== undefined && (
-            <div className="flex items-center gap-space-sm mb-space-xxs">
-              <span className="font-data-mono-sm text-data-mono-sm px-space-xs py-0.5 rounded bg-surface-container text-primary font-semibold">{eyebrow}</span>
-            </div>
-          )}
           <div className="flex flex-wrap items-center gap-space-sm">
             <h1 className={`${display ? 'font-display-mobile text-display-mobile sm:font-display sm:text-display' : 'font-title-lg-mobile text-title-lg-mobile sm:font-title-lg sm:text-title-lg'} text-on-surface tracking-tight`}>{title}</h1>
             {state}
+            {eyebrow !== undefined && <span className="font-data-mono-sm text-data-mono-sm px-space-xs py-0.5 rounded bg-surface-container text-primary font-semibold">{eyebrow}</span>}
           </div>
           {summary !== undefined && <p className="font-body-md text-body-md text-secondary mt-0.5">{summary}</p>}
         </div>

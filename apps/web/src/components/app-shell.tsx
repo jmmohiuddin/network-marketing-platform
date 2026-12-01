@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { errorMessage } from '../lib/messages'
+import { groupNavigation } from '../lib/nav-groups'
 import { activeEntry, isAuthPage, withNext, type NavigationEntry, type Realm } from '../lib/navigation'
 import { shellRedirect, type Me } from '../lib/me'
 import { supportFrameOf, type SupportSessionFrame } from '../lib/support-session'
@@ -50,22 +51,39 @@ const LINK = `flex items-center gap-space-sm px-space-sm py-1.5 rounded font-bod
 const ACTIVE = 'bg-primary-container text-on-primary font-semibold'
 const IDLE = 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
 
-/** sc_01 sidebar nav: labels at xl, a 56 px icon rail with tooltips at lg, an overlay below lg. */
+/** One link of the sidebar. */
+function SidebarLink({ item, onNavigate }: { readonly item: SidebarItem; readonly onNavigate: () => void }) {
+  return (
+    <Link href={item.href} title={item.label} aria-current={item.current ? 'page' : undefined} onClick={onNavigate} className={`${LINK} ${item.current ? ACTIVE : IDLE}`}>
+      {item.icon === undefined
+        ? <span aria-hidden="true" className="hidden lg:inline xl:hidden w-[18px] text-center font-semibold">{item.label.charAt(0)}</span>
+        : <Icon name={item.icon} size={18} />}
+      <span className="lg:sr-only xl:not-sr-only">{item.label}</span>
+    </Link>
+  )
+}
+
+/**
+ * sc_01 sidebar nav: labels at xl, a 56 px icon rail with tooltips at lg, an overlay below lg. A long navigation is
+ * grouped by task (lib/nav-groups): the section name shows where there is room for it (xl and the phone menu), a thin
+ * rule separates the sections in the icon rail.
+ */
 function SidebarNav({ label, items, onNavigate }: { readonly label: string; readonly items: readonly SidebarItem[]; readonly onNavigate: () => void }) {
+  const groups = groupNavigation(items)
   return (
     <nav aria-label={label} className="py-space-sm px-space-xs">
-      <ul className="space-y-space-xxs">
-        {items.map((item) => (
-          <li key={item.key}>
-            <Link href={item.href} title={item.label} aria-current={item.current ? 'page' : undefined} onClick={onNavigate} className={`${LINK} ${item.current ? ACTIVE : IDLE}`}>
-              {item.icon === undefined
-                ? <span aria-hidden="true" className="hidden lg:inline xl:hidden w-[18px] text-center font-semibold">{item.label.charAt(0)}</span>
-                : <Icon name={item.icon} size={18} />}
-              <span className="lg:sr-only xl:not-sr-only">{item.label}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {groups.map((group, index) => {
+        const headingId = `shell-nav-${group.id}`
+        return (
+          <div key={group.id} className={index === 0 ? undefined : 'mt-space-sm lg:mt-0 xl:mt-space-sm'}>
+            {index > 0 && <hr aria-hidden="true" className="hidden lg:block xl:hidden my-space-sm border-outline-variant" />}
+            {group.label !== null && <p id={headingId} className="px-space-sm pb-space-xxs font-caption text-caption font-semibold text-on-surface-variant lg:hidden xl:block">{group.label}</p>}
+            <ul aria-labelledby={group.label === null ? undefined : headingId} className="space-y-space-xxs">
+              {group.items.map((item) => <li key={item.key}><SidebarLink item={item} onNavigate={onNavigate} /></li>)}
+            </ul>
+          </div>
+        )
+      })}
     </nav>
   )
 }
