@@ -9,9 +9,10 @@ import { Button, LinkButton } from '../../components/button'
 import { DataTable } from '../../components/data-table'
 import { RadioGroup, Select } from '../../components/form-field'
 import { Icon } from '../../components/icon'
+import { InspectorLayout, InspectorPanel } from '../../components/inspector-panel'
 import { PageHeader } from '../../components/page-header'
 import { StatusBadge } from '../../components/status-badge'
-import { EmptyState, LoadingState, NotAvailable } from '../../components/states'
+import { LoadingState, NotAvailable } from '../../components/states'
 import { useToast } from '../../components/toast'
 import { formatDateTime } from '../../lib/format'
 import { errorMessage } from '../../lib/messages'
@@ -25,7 +26,6 @@ import { Sc08Nav } from './genealogy-case-page'
 import { participantPath } from './refs'
 import type { CaseDetail, CaseRecord, DuplicateOutcome, DuplicatePayload, ParticipantDetail } from './types'
 
-const CARD = 'bg-surface-container-lowest border border-outline-variant rounded p-space-md flex flex-col gap-space-sm shadow-sm'
 const LABEL = 'font-caption text-caption text-secondary uppercase font-semibold'
 const QUEUE_STATES = [{ value: 'open', label: 'Open' }, { value: 'submitted', label: 'Waiting for decision' }, { value: '', label: 'All states' }]
 const OUTCOMES = (Object.keys(OUTCOME_LABELS) as DuplicateOutcome[]).map((value) => ({ value, label: OUTCOME_LABELS[value] }))
@@ -118,7 +118,10 @@ function OutcomeForm({ record, onChanged }: { readonly record: CaseDetail; reado
   )
 }
 
-/** The selected review: subject and matched participant side by side, matched signal kinds only (never values). */
+/**
+ * The selected review: subject and matched participant side by side, matched signal kinds only (never values). It is the
+ * content of the inspector panel (a drawer below xl), which is the card: its parts are sections divided by a hairline, not cards.
+ */
 function Investigation({ caseId }: { readonly caseId: string }) {
   const { me, can, readOnly } = useSession()
   const detail = useResource<CaseDetail>(`/v1/cases/${caseId}`)
@@ -128,11 +131,9 @@ function Investigation({ caseId }: { readonly caseId: string }) {
   const payload = record.payload as DuplicatePayload
   return (
     <div className="flex flex-col gap-space-md" data-testid="investigation">
-      <section className={CARD} aria-labelledby="match-title">
-        <div className="flex items-center justify-between gap-space-sm border-b border-outline-variant pb-space-sm">
-          <h2 id="match-title" className="font-section-heading text-section-heading text-on-surface flex items-center gap-2">
-            <Icon name="fingerprint" size={20} className="text-error" /> Duplicate review {shortId(record.id)}
-          </h2>
+      <section className="flex flex-col gap-space-sm" aria-labelledby="match-title">
+        <div className="flex items-center justify-between gap-space-sm">
+          <h3 id="match-title" className="font-section-heading text-section-heading text-on-surface">Who matches whom</h3>
           <StatusBadge state={STATE_BADGES[record.state]} label={STATE_LABELS[record.state]} />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -153,8 +154,8 @@ function Investigation({ caseId }: { readonly caseId: string }) {
           <p className="font-caption text-caption text-secondary">Signals are compared as one-way hashes; their values are never stored or shown.</p>
         </div>
       </section>
-      <section className={CARD} aria-labelledby="determination-title">
-        <h2 id="determination-title" className={LABEL}>Determination</h2>
+      <section className="flex flex-col gap-space-sm pt-space-md border-t border-outline-variant" aria-labelledby="determination-title">
+        <h3 id="determination-title" className={LABEL}>Determination</h3>
         {record.state === 'open' && !readOnly && can('case.duplicate.create') && preparesCase(record, me.user.id)
           ? <OutcomeForm record={record} onChanged={detail.reload} />
           : <p className="font-body-sm text-body-sm text-on-surface">Proposed outcome: {payload.proposed_outcome === undefined ? 'not chosen yet' : OUTCOME_LABELS[payload.proposed_outcome]}</p>}
@@ -172,7 +173,7 @@ function DuplicateQueue({ state, selected }: { readonly state: string; readonly 
     <DataTable
       caption="Duplicate reviews"
       columns={[
-        { key: 'case', header: 'Review', cell: (row: CaseRecord) => <Link className="text-primary font-semibold hover:underline" href={`${pathname}?${new URLSearchParams({ state, case: row.id }).toString()}`} aria-current={row.id === selected ? true : undefined}>Review {shortId(row.id)}</Link> },
+        { key: 'case', header: 'Review', cell: (row: CaseRecord) => `Review ${shortId(row.id)}` },
         { key: 'signals', header: 'Matching signals', cell: (row: CaseRecord) => (row.payload as DuplicatePayload).matched_kinds.map((kind) => SIGNAL_LABELS[kind] ?? kind).join(', ') || '—' },
         { key: 'outcome', header: 'Proposed outcome', cell: (row: CaseRecord) => { const outcome = (row.payload as DuplicatePayload).proposed_outcome; return outcome === undefined ? '—' : OUTCOME_LABELS[outcome] } },
         { key: 'opened', header: 'Opened', cell: (row: CaseRecord) => formatDateTime(row.created_at) },
@@ -180,6 +181,7 @@ function DuplicateQueue({ state, selected }: { readonly state: string; readonly 
       ]}
       rows={list.rows}
       rowKey={(row) => row.id}
+      rowHref={(row) => `${pathname}?${new URLSearchParams({ state, case: row.id }).toString()}`}
       selectedKey={selected ?? undefined}
       loading={list.loading}
       error={tableError(list)}
@@ -214,22 +216,23 @@ export function DuplicatesPage() {
         breadcrumbs={[{ label: 'Cases', href: '/cases' }, { label: 'Duplicate investigation' }]}
         summary="Participants whose identity, payment, address or device signals match another participant. Propose an outcome; a second person decides."
       />
-      <div>
+      <div className="flex flex-col gap-space-md">
         <Sc08Nav current="duplicates" />
-        <div className="pt-space-md grid grid-cols-1 xl:grid-cols-12 gap-space-md items-start">
-          <section className="xl:col-span-7 flex flex-col gap-space-sm min-w-0" aria-labelledby="queue-title">
+        {/* Docked beside the queue from xl; below it a drawer, so choosing a review visibly opens it. The URL keeps the choice. */}
+        <InspectorLayout open={selected !== null} inspector={(
+          <InspectorPanel open={selected !== null} onClose={() => go({ case: null })} icon="fingerprint"
+            title={selected === null ? 'Duplicate review' : `Duplicate review ${shortId(selected)}`} description="The two participants side by side">
+            {selected !== null && <Investigation key={selected} caseId={selected} />}
+          </InspectorPanel>
+        )}>
+          <section className="flex flex-col gap-space-sm min-w-0" aria-labelledby="queue-title">
             <div className="flex flex-wrap items-end justify-between gap-space-sm">
               <h2 id="queue-title" className="font-section-heading text-section-heading text-on-surface">Review queue</h2>
               <Select label="State" value={state} options={QUEUE_STATES} onChange={(event) => go({ state: event.target.value, case: null })} />
             </div>
             <DuplicateQueue key={state} state={state} selected={selected} />
           </section>
-          <div className="xl:col-span-5 min-w-0">
-            {selected === null
-              ? <EmptyState title="Choose a review">Pick a review from the queue to compare the two participants.</EmptyState>
-              : <Investigation key={selected} caseId={selected} />}
-          </div>
-        </div>
+        </InspectorLayout>
       </div>
     </>
   )

@@ -15,6 +15,14 @@ export const TYPE_LABELS: Readonly<Record<RequestType, string>> = {
   access: 'Access', correction: 'Correction', erasure: 'Erasure', portability: 'Portability',
 }
 
+/** The same four requests as the requester names them (SC-41): what they want done, not the staff term. */
+export const PUBLIC_TYPE_LABELS: Readonly<Record<RequestType, string>> = {
+  access: 'Get a copy of my data',
+  correction: 'Correct my data',
+  erasure: 'Erase my data',
+  portability: 'Take my data to another service',
+}
+
 /** What each request type asks for, in the requester's words (SC-41 type cards). */
 export const TYPE_HELP: Readonly<Record<RequestType, string>> = {
   access: 'A copy of the personal data the company holds about you.',

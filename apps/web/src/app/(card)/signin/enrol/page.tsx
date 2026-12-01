@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Set up authenticator app' }
 
 export default function MfaEnrolmentPage() {
   return (
-    <Suspense fallback={<LoadingState label="Loading set-up" />}>
+    <Suspense fallback={<LoadingState plain label="Loading set-up" />}>
       <MfaEnrolment />
     </Suspense>
   )

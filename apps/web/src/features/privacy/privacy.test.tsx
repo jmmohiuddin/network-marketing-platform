@@ -75,11 +75,30 @@ describe('SC-15 privacy requests list', () => {
     renderAs(DPO, <PrivacyRequestsPage />, listRoutes())
     const kpis = await screen.findByTestId('kpis')
     expect(await within(kpis).findByText('Due within 5 days')).toBeTruthy()
-    expect(within(within(kpis).getByText('Open requests').closest('div')!.parentElement!.parentElement!).getByText('2')).toBeTruthy()
+    expect(kpis.textContent).toContain('Open requests2')
+    // The summary is built from the same counts; the first two figures are the filters of the list.
+    expect(screen.getByText('1 needs identity verification, 1 overdue.')).toBeTruthy()
+    expect(within(kpis).getByRole('button', { name: /^Overdue1/ }).getAttribute('aria-pressed')).toBe('false')
     expect(await screen.findAllByText('Set when the identity is verified')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Access' }).getAttribute('href')).toBe(`/privacy/${ID}`)
+    // The row is the link: its name is the type with the reference.
+    expect(screen.getByRole('link', { name: /^Access ABCDEF12/ }).getAttribute('href')).toBe(`/privacy/${ID}`)
     await userEvent.selectOptions(screen.getByLabelText('Type'), 'erasure')
     expect(navigation.router.replace).toHaveBeenCalledWith('/privacy?type=erasure')
+    navigation.router.replace.mockClear()
+    await userEvent.click(within(kpis).getByRole('button', { name: /^Not verified1/ }))
+    expect(navigation.router.replace).toHaveBeenCalledWith('/privacy?state=received')
+  })
+
+  it('says what arrives here, and where the public form is, when there is no request yet', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/privacy-requests': () => json(200, { data: [], meta: { next_cursor: null } }),
+      'GET /v1/settings/privacy.policy': () => ok({ key: 'privacy.policy', value: null }),
+    })
+    renderAs(adminMe({ permissions: ['privacy.manage'] }), <PrivacyRequestsPage />, fetchMock)
+    expect(await screen.findByText('No privacy requests yet')).toBeTruthy()
+    expect(screen.getByText(/The public form is at .*\/privacy-request\?tenant=acme\./)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeTruthy()
+    expect(screen.getByText('No open requests.')).toBeTruthy()
   })
 
   it('is not available without privacy.manage', () => {
@@ -124,7 +143,13 @@ describe('SC-15 privacy request detail', () => {
     renderAs(DPO, <PrivacyRequestPage requestId={ID} />, fetchMock)
     expect(await screen.findByRole('heading', { level: 1, name: 'Access request ABCDEF12' })).toBeTruthy()
     expect(screen.getByText('de-b@example.test')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open the case to submit' }).getAttribute('href')).toBe(`/cases/${CASE_ID}`)
+    expect(screen.getByRole('link', { name: 'Case record' }).getAttribute('href')).toBe(`/cases/${CASE_ID}`)
+    // Where it stands and the one next step: a progress line, one sentence, one primary button.
+    expect(screen.getByRole('list', { name: 'Progress of the request' }).textContent).toContain('Verify identity')
+    expect(screen.getByText('Next: verify who is asking. The deadline starts when you do.')).toBeTruthy()
+    expect(screen.getByTestId('primary-action').textContent).toContain('Verify identity')
+    expect(screen.queryByText('Retention basis')).toBeNull() // rows with nothing in them yet (retention basis, outcome) are not drawn
+    expect(screen.queryByText('Outcome')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Verify identity' }))
     const dialog = await screen.findByRole('dialog', { name: 'Verify the requester’s identity' })
     await userEvent.click(within(dialog).getByRole('radio', { name: /^Email matches the member’s contact email/ }))
@@ -135,6 +160,26 @@ describe('SC-15 privacy request detail', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Record verification' }))
     expect(await screen.findByText('Identity verified. The deadline now runs for the member’s market.')).toBeTruthy()
     expect(bodyOf(callsTo(fetchMock, 'POST', `/v1/privacy-requests/${ID}/verify`)[0]![1])).toEqual({ method: 'contact_match', subject_participant_id: SUBJECT, note: 'Email matches' })
+  })
+
+  it('after verification the primary is Submit for decision, and it states the retention basis and submits from this page', async () => {
+    const verified = detail({ verified: true, verified_at: '2026-11-19T09:00:00.000Z', verification_method: 'other', subject: { id: SUBJECT, external_ref: 'DE-B' } })
+    const fetchMock = detailRoutes(verified, {
+      [`PATCH /v1/cases/${CASE_ID}`]: () => ok({ id: CASE_ID }),
+      [`POST /v1/cases/${CASE_ID}/submit`]: () => ok({ id: CASE_ID, state: 'submitted' }),
+    })
+    renderAs(DPO, <PrivacyRequestPage requestId={ID} />, fetchMock)
+    expect(await screen.findByText('Identity verified. Next: state what is kept and why (the retention basis), then submit the request for a decision.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Verify identity' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Identity' })).toBeTruthy() // the identity section appears once there is an identity to show
+    const primary = await screen.findByRole('button', { name: 'Submit for decision' })
+    await vi.waitFor(() => expect((primary as HTMLButtonElement).disabled).toBe(false)) // waits for the case record
+    await userEvent.click(primary)
+    const dialog = await screen.findByRole('dialog', { name: 'Submit the privacy request' })
+    await userEvent.type(within(dialog).getByLabelText('Retention basis'), 'Invoices are kept for ten years (tax law).')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Submit for decision' }))
+    await vi.waitFor(() => expect(callsTo(fetchMock, 'POST', `/v1/cases/${CASE_ID}/submit`)).toHaveLength(1))
+    expect(bodyOf(callsTo(fetchMock, 'PATCH', `/v1/cases/${CASE_ID}`)[0]![1])).toEqual({ payload: { request_id: ID, retention_basis: 'Invoices are kept for ten years (tax law).' } })
   })
 
   it('offers no email match for an erasure: it proves no control of the mailbox', async () => {
@@ -205,12 +250,19 @@ describe('SC-41 public privacy request form', () => {
     navigation.search = 'tenant=acme'
     const fetchMock = fetchReturning(ok({ reference: 'ABCDEF12' }, 202))
     renderWithProviders(<PublicRequestForm />, fetchMock)
-    expect(screen.queryByLabelText('Company')).toBeNull()
-    await userEvent.click(screen.getByRole('radio', { name: /^Access/ }))
+    expect(screen.queryByLabelText(/Which company/)).toBeNull()
+    // The company that receives the request is named, in plain words (no "sign-in name" for a member of the public).
+    expect(screen.getByText('acme').closest('p')?.textContent).toBe('This request goes to acme.')
+    expect(screen.getByRole('heading', { level: 1, name: 'Make a privacy request' })).toBeTruthy()
+    expect(screen.queryByText('Privacy request')).toBeNull() // no eyebrow
+    await userEvent.click(screen.getByRole('radio', { name: /^Get a copy of my data/ }))
     await userEvent.type(screen.getByLabelText('Full name'), 'Bea Example')
     await userEvent.type(screen.getByLabelText(/^Email address/), 'de-b@example.test')
     await userEvent.click(screen.getByRole('button', { name: 'Send request' }))
-    expect((await screen.findByTestId('request-reference')).textContent).toContain('Request reference: ABCDEF12')
+    expect((await screen.findByTestId('request-reference')).textContent).toContain('ABCDEF12')
+    expect(screen.getByRole('heading', { level: 1, name: 'Request received' })).toBeTruthy()
+    expect(screen.getByText(/acme will check your identity and reply to/).textContent).toContain('de-b@example.test')
+    expect(screen.getByRole('button', { name: 'Copy reference' })).toBeTruthy()
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/v1/public/privacy-requests')
     expect(requestBody(fetchMock)).toEqual({ tenant: 'acme', type: 'access', full_name: 'Bea Example', email: 'de-b@example.test' })
     expect(requestHeaders(fetchMock).get('Idempotency-Key')).toBeTruthy()
@@ -219,11 +271,12 @@ describe('SC-41 public privacy request form', () => {
 
   it('asks for the company without ?tenant=, needs details for a correction, and shows refusals', async () => {
     renderWithProviders(<PublicRequestForm />, fetchReturning(apiError(404, 'TENANT_NOT_FOUND', 'No company uses this name.')))
-    await userEvent.click(screen.getByRole('radio', { name: /^Correction/ }))
+    expect(screen.queryByText(/sign-in name/)).toBeNull()
+    await userEvent.click(screen.getByRole('radio', { name: /^Correct my data/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Send request' }))
-    expect(screen.getAllByText('Enter the company name.').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Enter the company this request is for.').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Enter what should be corrected.').length).toBeGreaterThan(0)
-    await userEvent.type(screen.getByLabelText('Company'), 'nobody')
+    await userEvent.type(screen.getByLabelText('Which company is this for?'), 'nobody')
     await userEvent.type(screen.getByLabelText('Full name'), 'Bea Example')
     await userEvent.type(screen.getByLabelText(/^Email address/), 'de-b@example.test')
     await userEvent.type(screen.getByLabelText(/^Details/), 'My phone is wrong')

@@ -8,7 +8,6 @@ import { FOCUS_RING } from '../../components/button'
 import { Icon } from '../../components/icon'
 import { RadioGroup, Select, TextInput } from '../../components/form-field'
 import { PageHeader } from '../../components/page-header'
-import { SegmentedControl } from '../../components/segmented-control'
 import { LoadingState, NotAvailable } from '../../components/states'
 import { formatDateTime } from '../../lib/format'
 import { errorMessage } from '../../lib/messages'
@@ -24,14 +23,20 @@ import type { ParticipantRow, PositionDetail, TreeKind, TreeNode } from './types
 
 const SECTION = 'bg-surface-container-lowest border border-outline-variant rounded p-space-md flex flex-col gap-space-md shadow-sm'
 const KIND_OPTIONS = [{ value: 'sponsor', label: KIND_LABELS.sponsor }, { value: 'placement', label: KIND_LABELS.placement }]
-const MODE_OPTIONS = [{ value: 'change', label: 'Change (from today)', icon: 'event' }, { value: 'correction', label: 'Correction (back-dated)', icon: 'history' }]
+const MODE_OPTIONS = [
+  { value: 'change', label: 'Change from a date', helper: 'It starts on the date you choose and never rewrites the past.' },
+  { value: 'correction', label: 'Correct a past mistake (back-dated)', helper: 'The corrected relationship applies from the date the mistake started.' },
+]
 
 type Sc08Tab = 'change' | 'transfer' | 'duplicates'
 
 /** The registered type (always present: the list is static). */
 const typeOf = (type: string): CaseTypeInfo => caseTypeInfo(type)!
 
-/** sc_08 tab strip across its two routes: links, since each tab is its own page. */
+/**
+ * sc_08 tab strip across its routes: links, since each tab is its own page. The genealogy form offers its two tasks;
+ * the duplicate page adds itself to them. A strip with fewer than two links is nothing to choose between, so it is not drawn.
+ */
 export function Sc08Nav({ current }: { readonly current: Sc08Tab }) {
   const { can } = useSession()
   const position = useSearchParams().get('position') // a prefilled position (SC-07, SC-09) survives switching forms
@@ -41,8 +46,9 @@ export function Sc08Nav({ current }: { readonly current: Sc08Tab }) {
       { id: 'change', href: `/cases/genealogy/new${keep === '' ? '' : `?${keep}`}`, icon: 'account_tree', label: 'Sponsor and placement change' },
       { id: 'transfer', href: `/cases/genealogy/new?tab=transfer${keep === '' ? '' : `&${keep}`}`, icon: 'swap_horiz', label: 'Ownership transfer' },
     ] : []),
-    ...(can('case.duplicate.read') ? [{ id: 'duplicates', href: '/cases/duplicates', icon: 'group_remove', label: 'Duplicate investigation' }] : []),
+    ...(current === 'duplicates' && can('case.duplicate.read') ? [{ id: 'duplicates', href: '/cases/duplicates', icon: 'group_remove', label: 'Duplicate investigation' }] : []),
   ]
+  if (tabs.length < 2) return null
   return (
     <nav aria-label="Genealogy and duplicate cases" className="px-space-md bg-surface-container-lowest border-b border-outline-variant rounded-t">
       <ul className="flex flex-wrap items-center gap-x-space-lg">
@@ -75,41 +81,42 @@ function RelationshipForm({ initial }: { readonly initial: TreeNode | null }) {
   const [effectiveFrom, setEffectiveFrom] = useState(utcToday)
   const [correctFrom, setCorrectFrom] = useState<'start' | 'custom'>('start')
   const [customAt, setCustomAt] = useState('')
-  const [errors, setErrors] = useState<Readonly<Record<string, string | null>>>({})
+  // Mistakes are shown once a submit was tried, and are recomputed on every change: a fixed field loses its message at once.
+  const [attempted, setAttempted] = useState(false)
   const detail = useResource<PositionDetail>(position === null ? null : positionPath(position.position_id))
   const current = detail.data?.parents[kind] ?? null
   const fromStart = correctFrom === 'start' && current !== null
   // shortcut: cancelling a pending future change (E-GEN-04, a correction at exactly that row's start) is not offered here,
   // because GET /v1/positions/:id names only the current parent; offer the pending row's start once the API exposes it.
 
+  const validFrom = fromStart ? current.valid_from : fromLocalInput(customAt)
+  const found: Readonly<Record<string, string | null>> = {
+    'gc-position': position === null ? 'Choose the position to move.' : null,
+    'gc-parent': parent === null ? 'Choose the position to move it under.' : parent.position_id === position?.position_id ? 'Choose a position other than the one you are moving.' : null,
+    'gc-date': mode === 'change'
+      ? (effectiveFrom === '' || effectiveFrom < utcToday() ? 'Choose today (UTC) or a later date.' : null)
+      : (validFrom === null ? 'Enter the date and time the correction applies from.' : !fromStart && new Date(validFrom) > new Date() ? 'A correction applies from now or earlier.' : null),
+  }
+  const errors = attempted ? found : {}
+  const problems = Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
+
   function prepare(): CaseProposal {
-    const validFrom = fromStart ? current.valid_from : fromLocalInput(customAt)
-    const found: Record<string, string | null> = {
-      'gc-position': position === null ? 'Choose the position to move.' : null,
-      'gc-parent': parent === null ? 'Choose the proposed parent.' : parent.position_id === position?.position_id ? 'Choose a parent other than the position itself.' : null,
-      'gc-date': mode === 'change'
-        ? (effectiveFrom === '' || effectiveFrom < utcToday() ? 'Choose today (UTC) or a later date.' : null)
-        : (validFrom === null ? 'Enter the date and time the correction applies from.' : !fromStart && new Date(validFrom) > new Date() ? 'A correction applies from now or earlier.' : null),
-    }
-    setErrors(found)
+    setAttempted(true)
     const payload = {
       kind, proposed_parent_position_id: parent?.position_id, ...(kind === 'placement' && leg !== '' ? { leg } : {}),
       ...(mode === 'change' ? { effective_from: effectiveFrom } : { valid_from: validFrom }),
     }
-    const items = Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
-    return { items, subjectType: 'position', subjectId: position?.position_id ?? null, payload }
+    return { items: problems, subjectType: 'position', subjectId: position?.position_id ?? null, payload }
   }
 
   const info = typeOf(mode === 'change' ? 'genealogy_change' : 'genealogy_correction')
   return (
-    <CaseForm key={info.type} idPrefix="gc" info={info} prepare={prepare} fieldIds={RELATIONSHIP_FIELDS} submitLabel={`Open ${info.label.toLowerCase()} case`}>
-      <div className="flex flex-wrap gap-space-md">
-        <SegmentedControl label="Effective application" options={MODE_OPTIONS} value={mode} onChange={(value) => setMode(value as 'change' | 'correction')} />
-        <SegmentedControl label="Tree" options={KIND_OPTIONS} value={kind} onChange={(value) => setKind(value as TreeKind)} />
-      </div>
+    <CaseForm key={info.type} idPrefix="gc" info={info} prepare={prepare} problems={problems} fieldIds={RELATIONSHIP_FIELDS} submitLabel={`Open ${info.label.toLowerCase()} case`}>
+      <RadioGroup legend="What do you want to do?" name="gc-mode" options={MODE_OPTIONS} value={mode} onChange={(value) => setMode(value as 'change' | 'correction')} />
+      <RadioGroup legend="Which tree?" name="gc-kind" options={KIND_OPTIONS} value={kind} onChange={(value) => setKind(value as TreeKind)} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md bg-surface-container-low p-space-sm rounded border border-outline-variant">
         <PositionPicker id="gc-position" label="Position to move" kind={kind} chosen={position} onChoose={setPosition} error={errors['gc-position']} />
-        <PositionPicker id="gc-parent" label="Proposed parent" kind={kind} chosen={parent} onChoose={setParent} error={errors['gc-parent']} />
+        <PositionPicker id="gc-parent" label="Move it under" kind={kind} chosen={parent} onChoose={setParent} error={errors['gc-parent']} />
       </div>
       {position !== null && (
         <p className="font-body-sm text-body-sm text-on-surface-variant" data-testid="current-parent">
@@ -123,7 +130,7 @@ function RelationshipForm({ initial }: { readonly initial: TreeNode | null }) {
           onChange={(event) => setLeg(event.target.value)} />
       )}
       {mode === 'change' ? (
-        <TextInput id="gc-date" type="date" label="Effective from (UTC date)" helper="Today or later; a change never rewrites the past." min={utcToday()} value={effectiveFrom} error={errors['gc-date']} onChange={(event) => setEffectiveFrom(event.target.value)} />
+        <TextInput id="gc-date" type="date" label="Starts on (UTC date)" helper="Today or later; a change never rewrites the past." min={utcToday()} value={effectiveFrom} error={errors['gc-date']} onChange={(event) => setEffectiveFrom(event.target.value)} />
       ) : (
         <div className="flex flex-col gap-space-sm">
           {current !== null && (
@@ -150,24 +157,25 @@ function TransferForm({ initial }: { readonly initial: TreeNode | null }) {
   const [position, setPosition] = useState<TreeNode | null>(initial)
   const [owner, setOwner] = useState<ParticipantRow | null>(null)
   const [effectiveFrom, setEffectiveFrom] = useState(utcToday)
-  const [errors, setErrors] = useState<Readonly<Record<string, string | null>>>({})
+  const [attempted, setAttempted] = useState(false)
+  const found: Readonly<Record<string, string | null>> = {
+    'tr-position': position === null ? 'Choose the position to transfer.' : null,
+    'tr-owner': owner === null ? 'Choose the new owner.' : null,
+    'tr-date': effectiveFrom === '' || effectiveFrom < utcToday() ? 'Choose today (UTC) or a later date.' : null,
+  }
+  const errors = attempted ? found : {}
+  const problems = Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
   function prepare(): CaseProposal {
-    const found: Record<string, string | null> = {
-      'tr-position': position === null ? 'Choose the position to transfer.' : null,
-      'tr-owner': owner === null ? 'Choose the new owner.' : null,
-      'tr-date': effectiveFrom === '' || effectiveFrom < utcToday() ? 'Choose today (UTC) or a later date.' : null,
-    }
-    setErrors(found)
-    const items = Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
-    return { items, subjectType: 'position', subjectId: position?.position_id ?? null, payload: { to_participant_id: owner?.id, effective_from: effectiveFrom } }
+    setAttempted(true)
+    return { items: problems, subjectType: 'position', subjectId: position?.position_id ?? null, payload: { to_participant_id: owner?.id, effective_from: effectiveFrom } }
   }
   return (
-    <CaseForm idPrefix="tr" info={typeOf('transfer')} prepare={prepare} fieldIds={TRANSFER_FIELDS} submitLabel="Open ownership transfer case">
+    <CaseForm idPrefix="tr" info={typeOf('transfer')} prepare={prepare} problems={problems} fieldIds={TRANSFER_FIELDS} submitLabel="Open ownership transfer case">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md bg-surface-container-low p-space-sm rounded border border-outline-variant">
         <PositionPicker id="tr-position" label="Position to transfer" kind="sponsor" chosen={position} onChoose={setPosition} error={errors['tr-position']} />
         <ParticipantPicker id="tr-owner" label="New owner" chosen={owner} onChoose={setOwner} error={errors['tr-owner']} />
       </div>
-      <TextInput id="tr-date" type="date" label="Effective from (UTC date)" helper="Today or later." min={utcToday()} value={effectiveFrom} error={errors['tr-date']} onChange={(event) => setEffectiveFrom(event.target.value)} />
+      <TextInput id="tr-date" type="date" label="Starts on (UTC date)" helper="Today or later." min={utcToday()} value={effectiveFrom} error={errors['tr-date']} onChange={(event) => setEffectiveFrom(event.target.value)} />
     </CaseForm>
   )
 }

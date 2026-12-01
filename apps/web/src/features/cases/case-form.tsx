@@ -6,7 +6,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
-import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
+import type { SummaryItem } from '../../components/error-summary'
 import { FileDropZone } from '../../components/file-drop-zone'
 import { Select } from '../../components/form-field'
 import { useToast } from '../../components/toast'
@@ -19,6 +19,7 @@ import { useEvidenceFile } from '../markets/evidence-forms'
 import { extensionsOf } from '../markets/format'
 import type { DocumentLimits } from '../markets/types'
 import { isStructuralCode, reasonLabel, structuralText, type CaseTypeInfo } from './format'
+import { LiveSummary } from './live-summary'
 import type { CaseRecord } from './types'
 
 /** The API's limit on a case note (and on a restatement's payload note). */
@@ -35,7 +36,13 @@ export interface CaseProposal {
 interface CaseFormProps {
   readonly idPrefix: string
   readonly info: CaseTypeInfo
+  /** Called on submit: builds the proposal (and lets the form show its field errors from now on). */
   readonly prepare: () => CaseProposal
+  /**
+   * The form's own field problems as they are right now (the same items prepare() returns), recomputed by the form on every
+   * change. After a first submit they are shown live: a mistake leaves the summary and its field as soon as it is fixed.
+   */
+  readonly problems?: readonly SummaryItem[]
   /** Body paths of payload fields -> field ids, for VALIDATION_FAILED issues. */
   readonly fieldIds: Readonly<Record<string, string>>
   readonly submitLabel: string
@@ -66,7 +73,7 @@ function explained(error: unknown): unknown {
  * evidence step is kept: the retry only attaches the evidence.
  */
 export function CaseForm({
-  idPrefix, info, prepare, fieldIds, submitLabel, statement = true, statementHelper = 'Why the change is needed; kept with the case.', explain = (error) => error, initialReason = '', evidence: evidenceRule = 'required',
+  idPrefix, info, prepare, problems = [], fieldIds, submitLabel, statement = true, statementHelper = 'Why the change is needed; kept with the case.', explain = (error) => error, initialReason = '', evidence: evidenceRule = 'required',
   reasonFieldLabel = 'Reason', children,
 }: CaseFormProps) {
   const api = useApi()
@@ -76,8 +83,10 @@ export function CaseForm({
   const evidence = useEvidenceFile()
   const [reason, setReason] = useState(initialReason)
   const [note, setNote] = useState('')
-  const [summary, setSummary] = useState<readonly SummaryItem[]>([])
-  const [errors, setErrors] = useState<Readonly<Record<string, string | null>>>({})
+  // After a first submit the form's mistakes are shown live (see LiveSummary); the API's refusals stay until the next submit.
+  const [attempted, setAttempted] = useState(false)
+  const [focusKey, setFocusKey] = useState(0)
+  const [serverItems, setServerItems] = useState<readonly SummaryItem[]>([])
   // One Idempotency-Key per identical body: a retry of the same case reuses it, any change gets a new one.
   const [attempt, setAttempt] = useState<{ readonly key: string; readonly body: string } | null>(null)
   // A new key per chosen file: a retry after a lost response with another file must not reuse the earlier body's key.
@@ -88,21 +97,23 @@ export function CaseForm({
   const reasonCodes = info.reasonCodes ?? []
   const reasonOptions = reasonCodes.map((code) => ({ value: code, label: reasonLabel(code) }))
   const chosenReason = reasonCodes.includes(reason) ? reason : ''
+  const own: Readonly<Record<string, string | null>> = {
+    [ids.reason]: opened === null && chosenReason === '' ? `Choose a ${reasonFieldLabel.toLowerCase()}.` : null,
+    [ids.evidence]: evidenceRule === 'required' && evidence.file === null ? 'Choose the evidence file.' : null,
+  }
+  const errors: Readonly<Record<string, string | null>> = attempted ? own : {}
+  const ownItems = Object.entries(own).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
+  const shown = attempted ? [...(opened === null ? problems : []), ...ownItems, ...serverItems] : []
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const proposal = prepare()
-    const own = {
-      [ids.reason]: opened === null && chosenReason === '' ? `Choose a ${reasonFieldLabel.toLowerCase()}.` : null,
-      [ids.evidence]: evidenceRule === 'required' && evidence.file === null ? 'Choose the evidence file.' : null,
+    setAttempted(true)
+    setServerItems([])
+    if ((opened === null ? proposal.items : []).length + ownItems.length > 0) {
+      setFocusKey((key) => key + 1)
+      return
     }
-    setErrors(own)
-    const items = [
-      ...(opened === null ? proposal.items : []),
-      ...Object.entries(own).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }])),
-    ]
-    setSummary(items)
-    if (items.length > 0) return
     setBusy(true)
     try {
       let caseId = opened
@@ -126,14 +137,15 @@ export function CaseForm({
       toast({ message: `Case opened${attach ? ' with its evidence' : ''}. Submit it for a decision when it is complete.` })
       router.push(`/cases/${caseId}`)
     } catch (error) {
-      setSummary(summaryOf(explain(explained(error)), { ...fieldIds, reason_code: ids.reason }))
+      setServerItems(summaryOf(explain(explained(error)), { ...fieldIds, reason_code: ids.reason }))
+      setFocusKey((key) => key + 1)
       setBusy(false)
     }
   }
 
   return (
     <form className="flex flex-col gap-space-md" noValidate onSubmit={submit}>
-      <ErrorSummary items={summary} />
+      <LiveSummary items={shown} focusKey={focusKey} />
       {opened !== null && (
         <Banner tone="info" title="The case is open">
           The evidence is not attached yet. Try again, or <Link className="text-primary underline" href={`/cases/${opened}`}>open the case</Link> and attach it there.

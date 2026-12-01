@@ -5,7 +5,8 @@ import { RadioGroup, Select, TextInput } from '../../components/form-field'
 import { Modal } from '../../components/modal'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
-import { formatDateTime } from '../../lib/format'
+import { formatDateIn, formatDateTime } from '../../lib/format'
+import { ApiError, isApiError } from '../../lib/api'
 import { MARKETS_PATH, marketName, type Market } from '../../lib/markets'
 import { useSession } from '../../lib/session'
 import { useResource } from '../../lib/use-resource'
@@ -100,21 +101,35 @@ export function GrievanceDialog({ onClose }: { readonly onClose: () => void }) {
   const [channel, setChannel] = useState('')
   const [received, setReceived] = useState('')
   const [reference, setReference] = useState('')
-  const [errors, setErrors] = useState<Readonly<Record<string, string | null>>>({})
+  // Mistakes show once a submit was tried and are recomputed on every change, so a fixed field loses its message at once.
+  const [attempted, setAttempted] = useState(false)
   const marketOptions = (markets.data ?? []).filter((market) => inScope(scope, market.id)).map((market) => ({ value: market.id, label: marketName(market) }))
 
+  const ref = reference.trim()
+  const found: Readonly<Record<string, string | null>> = {
+    [IDS.participant]: subject === 'participant' && participant === null ? 'Choose the participant who complained.' : null,
+    [IDS.market]: subject === 'market' && marketId === '' ? 'Choose the market the grievance concerns.' : null,
+    [IDS.channel]: channel === '' ? 'Choose how the grievance was received.' : null,
+    [IDS.received]: receivedError(received, Date.now()),
+    [IDS.reference]: ref === '' || PRINTABLE_ASCII.test(ref) ? null : 'Use letters, digits and punctuation without accents (printable ASCII).',
+  }
+  const errors = attempted ? found : {}
+  const problems = Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }]))
+
+  /** 422 REGISTER_NOT_ENABLED: say which market, and what to do (the pack decides whether a market keeps a grievance register). */
+  function explain(error: unknown): unknown {
+    if (!isApiError(error, 'REGISTER_NOT_ENABLED')) return error
+    const market = subject === 'participant' ? participant?.market.code : marketOptions.find((option) => option.value === marketId)?.label
+    // The API's sentence says why (a draft market is not a missing pack rule); what is added is the way out.
+    return new ApiError(error.status, error.code,
+      `${error.message}${market === undefined ? '' : ` Market: ${market}.`} Choose another market or received date, or ask a compliance officer to check the pack.`,
+      error.details, error.requestId)
+  }
+
   function prepare() {
-    const ref = reference.trim()
-    const found = {
-      [IDS.participant]: subject === 'participant' && participant === null ? 'Choose the participant who complained.' : null,
-      [IDS.market]: subject === 'market' && marketId === '' ? 'Choose the market the grievance concerns.' : null,
-      [IDS.channel]: channel === '' ? 'Choose how the grievance was received.' : null,
-      [IDS.received]: receivedError(received, Date.now()),
-      [IDS.reference]: ref === '' || PRINTABLE_ASCII.test(ref) ? null : 'Use letters, digits and punctuation without accents (printable ASCII).',
-    }
-    setErrors(found)
+    setAttempted(true)
     return {
-      items: Object.entries(found).flatMap(([fieldId, message]) => (message === null ? [] : [{ fieldId, message }])),
+      items: problems,
       subjectType: subject,
       subjectId: subject === 'participant' ? participant?.id ?? null : marketId,
       payload: { received_at: fromLocalInput(received) ?? '', channel, ...(ref === '' ? {} : { external_ref: ref }) },
@@ -124,7 +139,7 @@ export function GrievanceDialog({ onClose }: { readonly onClose: () => void }) {
     <Modal open onClose={onClose} title="Record grievance" size="lg" icon="campaign"
       description="A complaint received through your own channels. Its deadlines come from the market pack's grievance register.">
       {markets.error !== null ? <LoadFailure error={markets.error} onRetry={markets.reload} section /> : markets.data === null ? <LoadingState label="Loading markets" /> : (
-        <CaseForm idPrefix={PREFIX} info={info} prepare={prepare} submitLabel="Record grievance" reasonFieldLabel="Category"
+        <CaseForm idPrefix={PREFIX} info={info} prepare={prepare} problems={problems} explain={explain} submitLabel="Record grievance" reasonFieldLabel="Category"
           evidence={subject === 'market' ? 'none' : 'optional'} statement={subject === 'participant'}
           statementHelper="A short summary of the complaint in your words; kept with the case."
           fieldIds={{ subject_id: subject === 'participant' ? IDS.participant : IDS.market, 'payload.channel': IDS.channel, 'payload.received_at': IDS.received, 'payload.external_ref': IDS.reference }}>
@@ -178,6 +193,29 @@ export function GrievanceDeadlines({ row }: { readonly row: GrievanceRow }) {
       <Fact label="Escalations">{row.escalated.length === 0 ? 'None' : row.escalated.map((deadline) => `${DEADLINE_LABELS[deadline] ?? deadline} deadline near`).join(', ')}</Fact>
       <Fact label="Pack rule"><span className={`${MONO} break-all`}>{row.rule_id}</span></Fact>
     </dl>
+  )
+}
+
+/**
+ * A register row's deadlines in two lines ("Acknowledge by Dec 2, 2026 · acknowledged Dec 1 (late)", "Resolve by Dec 30,
+ * 2026 · overdue"): the dates and where each stands. The outcome, the escalations and the pack rule are on the case page.
+ */
+export function GrievanceDeadlineLines({ row }: { readonly row: GrievanceRow }) {
+  const line = (label: string, due: string, doneAt: string | null, doneWord: string, overdue: boolean, near: boolean) => (
+    <span className="flex flex-wrap items-baseline gap-x-space-xs">
+      <span className="text-secondary">{label}</span>
+      <span className="whitespace-nowrap">{formatDateIn(due, undefined)}</span>
+      {doneAt !== null
+        ? <span className="text-secondary">· {doneWord} {formatDateIn(doneAt, undefined)}{Date.parse(doneAt) > Date.parse(due) ? ' (late)' : ''}</span>
+        : overdue ? <span className="text-error font-semibold">· Overdue</span>
+          : near && <span className="text-amber-900 font-semibold">· Due soon</span>}
+    </span>
+  )
+  return (
+    <span className="flex flex-col gap-0.5">
+      {line('Acknowledge by', row.ack_due_at, row.acknowledged_at, 'acknowledged', row.ack_overdue, row.escalated.includes('ack'))}
+      {line('Resolve by', row.resolution_due_at, row.resolved_at, 'resolved', row.resolution_overdue, row.escalated.includes('resolution'))}
+    </span>
   )
 }
 

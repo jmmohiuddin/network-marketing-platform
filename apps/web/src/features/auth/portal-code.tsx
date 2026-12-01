@@ -53,11 +53,11 @@ export function PortalCode({ locale }: { readonly locale: Locale }) {
     setPending(stored !== null && tenant !== null && tenant !== stored.tenant ? null : stored)
   }, [tenant])
 
-  if (pending === undefined) return <LoadingState label={t('auth.code_loading')} />
+  if (pending === undefined) return <LoadingState plain label={t('auth.code_loading')} />
   if (pending === null) {
     return (
       <>
-        <AuthHeader eyebrow={t('auth.eyebrow')} icon="mail" title={t('auth.start_again')}>{t('auth.start_again_text')}</AuthHeader>
+        <AuthHeader title={t('auth.start_again')}>{t('auth.start_again_text')}</AuthHeader>
         <LinkButton href={back} variant="primary" size="lg" icon="login" className="w-full" data-testid="primary-action">{t('auth.back_to_sign_in')}</LinkButton>
       </>
     )
@@ -109,7 +109,7 @@ export function PortalCode({ locale }: { readonly locale: Locale }) {
 
   return (
     <>
-      <AuthHeader eyebrow={t('auth.eyebrow')} icon="mail" title={t('auth.code_title')} step={t('auth.step', { step: 2, of: 2 })}>
+      <AuthHeader title={t('auth.code_title')}>
         {t('auth.code_intro', { email: started.email })}
       </AuthHeader>
       {notice !== null && <Banner tone="success">{notice}</Banner>}

@@ -89,7 +89,8 @@ describe('CasesPage (SC-06)', () => {
       ...refs,
     })
     renderAs(reader, <CasesPage />, fetchMock)
-    expect((await screen.findByRole('link', { name: 'Genealogy change' })).getAttribute('href')).toBe(`/cases/${record().id}`)
+    // The row is the link: its name is the type with the short id and the day it was opened.
+    expect((await screen.findByRole('link', { name: /^Genealogy change 00000000 · / })).getAttribute('href')).toBe(`/cases/${record().id}`)
     expect(await screen.findByText('P-C')).toBeTruthy() // which position, not only "Position" (BUG-070)
     const kpis = screen.getByTestId('kpis')
     expect(kpis.textContent).toContain('Open3') // 2 + 1 + 0
@@ -100,6 +101,54 @@ describe('CasesPage (SC-06)', () => {
     expect(screen.getByText('Counts on the tabs are undecided cases: open, or waiting for a decision.')).toBeTruthy()
     expect(screen.queryByRole('tab', { name: /Duplicates/ })).toBeNull()
     expect(screen.queryByTestId('primary-action')).toBeNull()
+    // The sentence under the title is built from the same counts: what waits, what is late, what is being prepared.
+    expect(screen.getByText('3 waiting for a decision, 1 overdue, 3 being prepared.')).toBeTruthy()
+    // A person who only prepares opens on the open cases; the figure that is the queue's filter says so.
+    expect(screen.getByRole('button', { name: /^Open3/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: /^Waiting for decision3/ }).getAttribute('aria-pressed')).toBe('false')
+    // On phones the 4 case types are one select instead of a strip of tabs.
+    expect(screen.getByRole('combobox', { name: 'Case types' })).toBeTruthy()
+  })
+
+  it('opens a decider on the cases waiting for a decision and lets the figures filter the queue', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/cases/counts': () => ok([{ type: 'genealogy_change', open: 1, submitted: 2, overdue: 1, decided_30d: 4 }]),
+      'GET /v1/cases': () => ok([record({ state: 'submitted', submitted_by: SUPPORT.user.id, submitted_at: CREATED, due_at: '2020-01-01T00:00:00.000Z' })]),
+      ...refs,
+    })
+    renderAs(OFFICER, <CasesPage />, fetchMock)
+    expect(await screen.findByText('Overdue by', { exact: false })).toBeTruthy() // the overdue fact is on the row, not only in a count
+    const [url] = callsTo(fetchMock, 'GET', '/v1/cases')[0]!
+    expect(new URL(url, 'http://x').searchParams.get('state')).toBe('submitted')
+    expect(screen.getByRole('button', { name: /^Waiting for decision2/ }).getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByLabelText('State') as HTMLSelectElement).value).toBe('submitted')
+    // The creating actions are secondary for someone who decides.
+    expect(screen.queryByTestId('primary-action')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Overdue1/ }))
+    expect(navigation.router.replace).toHaveBeenCalledWith('/cases?overdue=true')
+    navigation.router.replace.mockClear()
+    await userEvent.click(screen.getByRole('button', { name: /^Open1/ }))
+    expect(navigation.router.replace).toHaveBeenCalledWith('/cases?state=open')
+    navigation.router.replace.mockClear()
+    await userEvent.selectOptions(screen.getByLabelText('State'), 'all')
+    expect(navigation.router.replace).toHaveBeenCalledWith('/cases?state=all')
+  })
+
+  it('sets the state with the overdue figure for someone who prepares, and says what an empty queue means', async () => {
+    const fetchMock = fetchByRoute({ 'GET /v1/cases/counts': () => ok([{ type: 'genealogy_change', open: 0, submitted: 0, overdue: 0, decided_30d: 0 }]), 'GET /v1/cases': () => ok([]) })
+    renderAs(SUPPORT, <CasesPage />, fetchMock)
+    expect(await screen.findByText('No open cases')).toBeTruthy()
+    expect(screen.getByText('No open cases.')).toBeTruthy() // the summary sentence
+    expect(screen.getByRole('link', { name: 'File genealogy case' })).toBeTruthy() // one place for it: the header
+    await userEvent.click(screen.getByRole('button', { name: /^Overdue0/ }))
+    expect(navigation.router.replace).toHaveBeenCalledWith('/cases?state=submitted&overdue=true')
+  })
+
+  it('offers to show every state when nothing waits for a decision', async () => {
+    renderAs(OFFICER, <CasesPage />, fetchByRoute({ 'GET /v1/cases/counts': () => ok([]), 'GET /v1/cases': () => ok([]) }))
+    expect(await screen.findByText('Nothing is waiting for a decision')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Show all states' }))
+    expect(navigation.router.replace).toHaveBeenCalledWith('/cases?state=all')
   })
 
   it('filters by the URL, shows the subject as a removable chip and sends the filters to the API', async () => {
@@ -114,15 +163,15 @@ describe('CasesPage (SC-06)', () => {
     expect((screen.getByTestId('primary-action')).getAttribute('href')).toBe('/cases/genealogy/new')
   })
 
-  it('ignores an unknown ?state= and shows a KPI load failure with Try again', async () => {
+  it('ignores an unknown ?state= (the default view of someone who prepares) and shows a KPI load failure with Try again', async () => {
     navigation.search = 'state=foo'
     const fetchMock = fetchByRoute({ 'GET /v1/cases/counts': () => apiError(500, 'INTERNAL', 'Something went wrong.'), 'GET /v1/cases': () => ok([]) })
     renderAs(SUPPORT, <CasesPage />, fetchMock)
-    expect(await screen.findByText('No cases match these filters')).toBeTruthy()
+    expect(await screen.findByText('No open cases')).toBeTruthy()
     const [url] = callsTo(fetchMock, 'GET', '/v1/cases')[0]!
-    expect(new URL(url, 'http://x').searchParams.has('state')).toBe(false)
-    expect(screen.queryByText(/State:/)).toBeNull()
-    expect((screen.getByLabelText('State') as HTMLSelectElement).value).toBe('')
+    expect(new URL(url, 'http://x').searchParams.get('state')).toBe('open')
+    expect(screen.queryByText(/State:/)).toBeNull() // the default view is not an applied filter
+    expect((screen.getByLabelText('State') as HTMLSelectElement).value).toBe('open')
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy()
     expect(screen.queryByTestId('kpis')).toBeNull()
   })
@@ -185,10 +234,11 @@ describe('CaseDetailPage (SC-06)', () => {
     renderAs(OFFICER, <CaseDetailPage caseId={submitted.id} />, fetchByRoute({ [`GET /v1/cases/${submitted.id}`]: () => ok(submitted), ...refs }))
     expect(await screen.findByText('No committed period affected.')).toBeTruthy()
     expect(screen.getByText('P-B')).toBeTruthy()
-    const bar = screen.getByRole('region', { name: 'Approval' })
-    expect(within(bar).getAllByText(/someone else must decide it/).length).toBeGreaterThan(0)
-    expect(within(bar).queryByRole('button', { name: 'Approve' })).toBeNull()
-    expect(within(bar).getByText(/No one can approve this yet/)).toBeTruthy()
+    // A contributor has nothing to decide: no pinned bar, no Approve button. The status line and the people panel say why.
+    expect(screen.queryByRole('region', { name: 'Approval' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.getAllByText(/You prepared or contributed to this case, so someone else must decide it\./).length).toBeGreaterThan(1) // status line and people panel
+    expect(screen.getByText(/No one can approve this yet/)).toBeTruthy()
   })
 
   it('names a decided case’s positions without their owner now and its preview as at submission (BUG-080)', async () => {
