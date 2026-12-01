@@ -5,13 +5,12 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
-import { Button } from '../../components/button'
+import { Button, FOCUS_RING } from '../../components/button'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { Drawer } from '../../components/drawer'
 import { FileDropZone } from '../../components/file-drop-zone'
 import { FiltersBar, type FilterChip } from '../../components/filters-bar'
 import { Select } from '../../components/form-field'
-import { KpiCard } from '../../components/kpi-card'
 import { PageHeader } from '../../components/page-header'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
@@ -186,8 +185,13 @@ function Inspector({ id, onClose, onChanged }: { readonly id: string; readonly o
 
 const columns = (inspect: (id: string) => void): readonly DataTableColumn<Decision>[] => [
   {
-    key: 'rule', header: 'Rule and basis', cell: (d) => (
-      <span className="flex flex-col"><span className="font-data-mono-sm text-data-mono-sm font-semibold text-primary">{d.rule.id}</span><span className="font-caption text-caption text-on-surface-variant">{basisLabel(d.rule.basis_status)}</span></span>
+    // The rule, and right under it what resolves the decision (the action the page exists for), instead of column 6 of 7.
+    key: 'rule', header: 'Rule and status', cell: (d) => (
+      <span className="flex flex-col">
+        <span className="font-data-mono-sm text-data-mono-sm font-semibold text-primary">{d.rule.id}</span>
+        {d.kind === 'evaluation' && <span className="font-body-sm text-body-sm text-on-surface font-normal">{resolutionText(d)}</span>}
+        <span className="font-caption text-caption text-on-surface-variant font-normal">{basisLabel(d.rule.basis_status)} · {d.rule.market_pack}</span>
+      </span>
     ),
   },
   {
@@ -196,11 +200,39 @@ const columns = (inspect: (id: string) => void): readonly DataTableColumn<Decisi
     ),
   },
   { key: 'check', header: 'Check', cell: (d) => <span className="flex flex-col"><span className="font-medium">{d.rule.title}</span><span className="text-on-surface-variant text-caption line-clamp-2">{d.detail.explanation}</span></span> },
-  { key: 'pack', header: 'Market pack', cell: (d) => <span className="font-data-mono-sm text-data-mono-sm">{d.rule.market_pack}</span> },
   { key: 'outcome', header: 'Outcome', cell: (d) => <span className="flex flex-col items-start gap-1"><StatusBadge state={d.outcome} /><span className="font-caption text-caption text-secondary">{KINDS.find((k) => k.value === d.kind)?.label.replace(/s$/, '')}</span></span> },
-  { key: 'status', header: 'Status', cell: (d) => (d.kind === 'evaluation' ? resolutionText(d) : '—') },
-  { key: 'actions', header: 'Actions', align: 'end', cell: (d) => <Button size="sm" aria-label={`Inspect ${d.rule.id} decision of ${d.plan.name} version ${d.version.version}`} onClick={() => inspect(d.id)}>Inspect</Button> },
+  { key: 'actions', header: 'Actions', align: 'end', phone: 'footer', cell: (d) => <Button size="sm" aria-label={`Inspect ${d.rule.id} decision of ${d.plan.name} version ${d.version.version}`} onClick={() => inspect(d.id)}>Inspect</Button> },
 ]
+
+/** The outcomes in the order of what needs a person first. */
+const OUTCOME_ORDER: Readonly<Record<string, number>> = { blocked: 0, warned: 1, reported: 2 }
+
+/**
+ * The four counts as the filters they stand for: choosing "Blocked 1" shows the blocked decisions (the outcome in the
+ * URL), "Overridden" the overrides (the kind). The API counts what matches the filters, so while an outcome or kind is
+ * chosen only the chosen chip keeps its number: the others would read 0 by construction.
+ */
+function OutcomeChips({ filters, counts, onChange }: { readonly filters: Filters; readonly counts: Counts | null; readonly onChange: (changes: Readonly<Record<string, string | null>>) => void }) {
+  const narrowed = filters.outcome !== '' || filters.kind === 'override'
+  const chips = [
+    { id: 'blocked', label: 'Blocked', count: counts?.blocked, active: filters.outcome === 'blocked', on: { outcome: 'blocked', kind: null } },
+    { id: 'warned', label: 'Warned', count: counts?.warned, active: filters.outcome === 'warned', on: { outcome: 'warned', kind: null } },
+    { id: 'reported', label: 'Reported', count: counts?.reported, active: filters.outcome === 'reported', on: { outcome: 'reported', kind: null } },
+    { id: 'overridden', label: 'Overridden', count: counts?.overridden, active: filters.kind === 'override', on: { outcome: null, kind: 'override' } },
+  ]
+  const chip = (active: boolean) => `inline-flex items-center gap-space-xs min-h-9 px-space-sm rounded-full font-body-sm text-body-sm ${FOCUS_RING} ${active ? 'bg-primary text-on-primary font-semibold' : 'bg-surface-container-high text-on-surface hover:bg-surface-container'}`
+  return (
+    <div role="group" aria-label="Filter by outcome" className="flex flex-wrap items-center gap-space-xs">
+      <button type="button" className={chip(!narrowed)} aria-pressed={!narrowed} onClick={() => onChange({ outcome: null, kind: null })}>All</button>
+      {chips.map((item) => (
+        <button key={item.id} type="button" className={chip(item.active)} aria-pressed={item.active} onClick={() => onChange(item.active ? { outcome: null, kind: null } : item.on)}>
+          {item.label}
+          {item.count !== undefined && (!narrowed || item.active) && <>{' '}<span className="tabular-nums">{item.count}</span></>}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 /** SC-11 guardrails and overrides log (FR-CPL-007/008): counts, filters, decisions, inspector with override approval. */
 export function GuardrailsPage() {
@@ -231,23 +263,21 @@ export function GuardrailsPage() {
   const select = (key: FilterKey, label: string, all: string, options: readonly { value: string; label: string }[]) => (
     <Select label={label} value={filters[key]} options={[{ value: '', label: all }, ...options]} onChange={(event) => setFilters({ [key]: event.target.value })} />
   )
+  // Blocked first on the page, then warned: what needs a person leads (a stable sort, so the API's order holds within each outcome).
+  const rows = [...(list.data ?? [])].sort((a, b) => (OUTCOME_ORDER[a.outcome] ?? 3) - (OUTCOME_ORDER[b.outcome] ?? 3))
   return (
     <>
       <PageHeader title="Guardrails" summary="Guardrail decisions on plan versions: what each rule matched, and the acknowledgements and overrides that resolved them." />
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md" data-testid="kpis">
-        <KpiCard label="Blocked" value={counts === null ? null : String(counts.blocked)} icon="block" detail={counts === null ? 'Loading' : 'Evaluations matching the filters'} />
-        <KpiCard label="Warned" value={counts === null ? null : String(counts.warned)} icon="warning" detail={counts === null ? 'Loading' : 'Evaluations matching the filters'} />
-        <KpiCard label="Reported" value={counts === null ? null : String(counts.reported)} icon="flag" detail={counts === null ? 'Loading' : 'Evaluations matching the filters'} />
-        <KpiCard label="Overridden" value={counts === null ? null : String(counts.overridden)} icon="gavel" detail={counts === null ? 'Loading' : 'Overrides matching the filters'} />
-      </div>
-      <FiltersBar label="Filter guardrail decisions" chips={chips} onClear={() => setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}>
-        {select('outcome', 'Outcome', 'All outcomes', OUTCOMES)}
+      <OutcomeChips filters={filters} counts={counts} onChange={setFilters} />
+      <FiltersBar label="Filter guardrail decisions" collapseOnPhone chips={chips} onClear={() => setFilters(Object.fromEntries(FILTER_KEYS.map((key) => [key, null])))}>
         {select('kind', 'Kind', 'All kinds', KINDS)}
         {select('pack', 'Market pack', 'All market packs', packs.map((p) => ({ value: p, label: p })))}
         {can('plan.read') && select('version', 'Plan version', 'All plan versions', versions)}
       </FiltersBar>
-      <DataTable caption="Guardrail decisions" columns={columns((id) => set({ decision: id }))} rows={list.data ?? []} rowKey={(d) => d.id} loading={list.loading} error={tableError(list)}
-        empty={{ title: filtered ? 'No decision matches these filters.' : 'No guardrail decision yet. Decisions appear when plan rules are saved.' }}
+      <DataTable caption="Guardrail decisions" columns={columns((id) => set({ decision: id }))} rows={rows} rowKey={(d) => d.id} loading={list.loading} error={tableError(list)}
+        empty={filtered
+          ? { title: 'No decision matches these filters', description: 'Clear a filter to see more decisions.', icon: 'filter_alt_off' }
+          : { title: 'No guardrail decision yet', description: 'A decision is recorded each time a plan rule is saved and checked against the market pack’s rules; blocked and warned ones wait here for an acknowledgement or an override.', icon: 'policy' }}
         pagination={{ hasPrevious: pages.hasPrevious, hasNext: next !== null, onPrevious: pages.previous, onNext: () => next !== null && pages.next(next) }} />
       {decision !== null && <Inspector id={decision} onClose={() => set({ decision: null })} onChanged={list.reload} />}
     </>

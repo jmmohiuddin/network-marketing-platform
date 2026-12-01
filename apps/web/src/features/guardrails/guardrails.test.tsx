@@ -36,16 +36,42 @@ beforeEach(() => {
 })
 
 describe('GuardrailsPage (SC-11)', () => {
-  it('shows the counts, the decisions and filters kept in the URL', async () => {
+  it('shows the counts as outcome filters, the decisions with what resolves them, and filters kept in the URL', async () => {
     const user = userEvent.setup()
     const fetchMock = routes([decision(), BLOCKED])
     renderAs(OFFICER, <GuardrailsPage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    expect(within(kpis).getAllByText('1')).toHaveLength(2)
+    // The four count cards are four filter chips: the number is on the chip that sets the filter.
+    const chips = await screen.findByRole('group', { name: 'Filter by outcome' })
+    expect(within(chips).getByRole('button', { name: 'Blocked 1' })).toBeTruthy()
+    expect(within(chips).getByRole('button', { name: 'Warned 1' })).toBeTruthy()
+    expect(within(chips).getByRole('button', { name: 'Reported 0' })).toBeTruthy()
+    expect(within(chips).getByRole('button', { name: 'Overridden 0' })).toBeTruthy()
+    expect(within(chips).getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByTestId('kpis')).toBeNull()
     expect(await screen.findByText('test-enrolment-only@2026-01-01')).toBeTruthy()
-    expect(screen.getByText('Blocked; change the rule')).toBeTruthy()
-    await user.selectOptions(screen.getByLabelText('Outcome'), 'blocked')
+    // What resolves a decision is under the rule (the first column), and blocked decisions lead the page.
+    const table = screen.getByRole('table', { name: 'Guardrail decisions' })
+    expect(within(table).getByText('Blocked; change the rule')).toBeTruthy()
+    expect(within(table).getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
+      expect.stringContaining('test-enrolment-only@2026-01-01'), expect.stringContaining(decision().rule.id),
+    ])
+    expect(within(table).queryByRole('columnheader', { name: 'Status' })).toBeNull()
+    await user.click(within(chips).getByRole('button', { name: 'Blocked 1' }))
     expect(navigation.router.replace).toHaveBeenCalledWith('/compliance/guardrails?outcome=blocked')
+    await user.click(within(chips).getByRole('button', { name: 'Overridden 0' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/compliance/guardrails?kind=override')
+  })
+
+  it('keeps only the chosen chip’s number while an outcome is chosen, and clears it with the chip', async () => {
+    const user = userEvent.setup()
+    navigation.search = 'outcome=blocked'
+    renderAs(OFFICER, <GuardrailsPage />, routes([BLOCKED]))
+    const chips = await screen.findByRole('group', { name: 'Filter by outcome' })
+    expect(within(chips).getByRole('button', { name: 'Blocked 1' }).getAttribute('aria-pressed')).toBe('true')
+    // The API counts what matches the filters, so the other chips would read 0 by construction: they show no number.
+    expect(within(chips).getByRole('button', { name: 'Warned' })).toBeTruthy()
+    await user.click(within(chips).getByRole('button', { name: 'Blocked 1' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/compliance/guardrails')
   })
 
   it('sends the URL filters to the API and offers to clear them', async () => {
