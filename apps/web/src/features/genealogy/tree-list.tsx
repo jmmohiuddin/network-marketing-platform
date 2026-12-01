@@ -26,25 +26,23 @@ export function countsText(node: Pick<TreeNode, 'children_count' | 'subtree_coun
   return node.subtree_count === null ? direct : `${direct} · ${countLabel(node.subtree_count, 'position')} in subtree`
 }
 
-/** What the tree is read from (D-B2-07): the read model, a stale one being rebuilt, or the system of record by date. */
+/**
+ * What the tree is read from (D-B2-07). A current read model is the normal case and says nothing; a stale one being
+ * rebuilt is a warning (counts are missing for about a minute); a dated read is one quiet line.
+ */
 export function ReadModelBanner({ model, historical }: { readonly model: ReadModel | null; readonly historical: boolean }) {
   if (model === null) return null
   if (model.state === 'stale') {
     return (
       <Banner tone="warning" title="The tree changed and is being rebuilt">
-        A change since {formatDateTime(model.stale_since)} is not in the read model yet, so this view is read from the system of record: subtree
-        counts are not shown until the rebuild finishes (about a minute).
+        A change since {formatDateTime(model.stale_since)} is not in the read model yet. Subtree counts return in about a minute.
       </Banner>
     )
   }
   if (historical || model.source === 'system_of_record') {
-    return (
-      <Banner tone="info" title="Read from the system of record">
-        Positions, owners and statuses are shown as they were at the date you chose. Subtree counts exist for the current tree only.
-      </Banner>
-    )
+    return <p className="font-caption text-caption text-secondary" role="status">Read from the system of record as it was on that date. Subtree counts exist for the current tree only.</p>
   }
-  return <p className="font-caption text-caption text-secondary" role="status">Read model version {String(model.version)} is current.</p>
+  return null
 }
 
 export interface TreeQuery {
@@ -59,42 +57,50 @@ interface RowsProps {
   readonly onFocus: (id: string) => void
 }
 
-/** sc_07 frontline row: expand toggle, leg tile, owner, reference, status, counts and Focus. Children load on expand. */
+/** The owner's reference, the position and the market on one line; the owner's reference only when it is not already the name. */
+function rowFacts(node: TreeNode, name: string): string {
+  return [node.owner !== null && node.owner.external_ref !== name ? node.owner.external_ref : null, node.position_ref, node.market_code].filter(Boolean).join(' · ')
+}
+
+/**
+ * sc_07 frontline row: the whole row focuses the position; the expander beside it is its own 44 px target on phones.
+ * The status shows only when it is not Active. Children load on expand.
+ */
 function ChildRow({ node, query, onFocus }: { readonly node: TreeNode; readonly query: TreeQuery; readonly onFocus: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const name = nodeName(node)
+  const describedBy = `node-${node.position_id}`
   return (
     <li className="flex flex-col gap-space-xs">
-      <div className="bg-surface-container-low hover:bg-surface-container p-space-sm rounded-xl transition-colors shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-space-sm">
-        <div className="flex items-center gap-space-sm min-w-0">
-          {node.children_count > 0
-            ? (
-              <button type="button" className={`w-6 h-6 shrink-0 rounded bg-surface-container-lowest hover:bg-primary hover:text-on-primary text-secondary flex items-center justify-center transition-colors shadow-sm ${FOCUS_RING}`}
-                aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the ${countLabel(node.children_count, 'position')} under ${node.position_ref}`} title={`${open ? 'Hide' : 'Show'} positions under ${node.position_ref}`}
-                onClick={() => setOpen((value) => !value)}>
-                <Icon name={open ? 'arrow_drop_down' : 'arrow_right'} size={16} />
-              </button>
-            )
-            : <span className="w-6 h-6 shrink-0" aria-hidden="true" />}
+      <div className="bg-surface-container-low hover:bg-surface-container rounded-xl transition-colors shadow-sm flex items-stretch">
+        {node.children_count > 0
+          ? (
+            <button type="button" className={`w-11 sm:w-9 shrink-0 rounded-l-xl text-secondary hover:text-primary flex items-center justify-center transition-colors ${FOCUS_RING}`}
+              aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the ${countLabel(node.children_count, 'position')} under ${node.position_ref}`} title={`${open ? 'Hide' : 'Show'} positions under ${node.position_ref}`}
+              onClick={() => setOpen((value) => !value)}>
+              <Icon name={open ? 'arrow_drop_down' : 'arrow_right'} size={24} />
+            </button>
+          )
+          : <span className="w-11 sm:w-9 shrink-0" aria-hidden="true" />}
+        <button type="button" aria-label={`Focus ${node.position_ref}`} aria-describedby={describedBy} onClick={() => onFocus(node.position_id)}
+          className={`flex-1 min-w-0 min-h-11 py-space-sm pr-space-sm text-left flex items-center gap-space-sm rounded-r-xl ${FOCUS_RING}`}>
           {node.leg !== null && (
             <span className="w-8 h-8 shrink-0 rounded-lg bg-surface-container-lowest flex items-center justify-center font-data-mono-sm text-data-mono-sm font-bold text-primary shadow-sm" title={`Leg ${node.leg}`}>
               <span className="sr-only">Leg </span>{node.leg}
             </span>
           )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
+          <span id={describedBy} className="min-w-0 flex flex-col">
+            <span className="flex items-center gap-2 flex-wrap">
               <span className="font-body-md text-body-md font-semibold text-on-surface break-words">{name}</span>
-              <span className={`${MONO} text-secondary font-medium`}>{node.position_ref}</span>
-              <StatusBadge {...positionBadge(node.status)} />
-              <span className="px-2 py-0.5 rounded bg-surface-container-lowest text-secondary font-caption text-caption shadow-sm">{node.market_code}</span>
-            </div>
-            <p className="font-caption text-caption text-secondary mt-0.5">{countsText(node)}</p>
-          </div>
-        </div>
-        <Button size="sm" variant="tertiary" className="self-end md:self-center" aria-label={`Focus ${node.position_ref}`} onClick={() => onFocus(node.position_id)}>Focus</Button>
+              {node.status !== 'active' && <StatusBadge {...positionBadge(node.status)} />}
+            </span>
+            <span className={`${MONO} text-secondary`}>{rowFacts(node, name)}</span>
+            <span className="font-caption text-caption text-secondary">{countsText(node)}</span>
+          </span>
+        </button>
       </div>
       {open && (
-        <div className="pl-space-lg border-l-2 border-outline-variant ml-3">
+        <div className="pl-space-md sm:pl-space-lg border-l-2 border-outline-variant ml-5">
           <ChildList rootId={node.position_id} query={query} onFocus={onFocus} />
         </div>
       )}

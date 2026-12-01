@@ -3,6 +3,8 @@
 import { useState, type FormEvent } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Button, FOCUS_RING } from '../../components/button'
+import { Disclosure } from '../../components/disclosure'
+import { InspectorLayout, InspectorPanel } from '../../components/inspector-panel'
 import { TextInput } from '../../components/form-field'
 import { Icon } from '../../components/icon'
 import { PageHeader } from '../../components/page-header'
@@ -10,7 +12,9 @@ import { SegmentedControl } from '../../components/segmented-control'
 import { EmptyState, LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { useCursorPages } from '../../lib/cursor-pages'
+import { formatDay } from '../../lib/format'
 import { errorMessage } from '../../lib/messages'
+import { useMediaQuery } from '../../lib/use-media-query'
 import { useResource } from '../../lib/use-resource'
 import { fromLocalInput, isUuid } from '../admin/format'
 import { LoadFailure } from '../admin/page-states'
@@ -18,7 +22,7 @@ import { MONO, NOTE } from '../admin/ui'
 import { positionBadge } from '../people/format'
 import { useQueryParams } from '../people/url'
 import { DownlineView } from './downline-view'
-import { PositionInspector } from './inspector'
+import { PositionDetails } from './inspector'
 import { ChildRows, countsText, nodeName, ReadModelBanner, type TreeQuery } from './tree-list'
 import { SEARCH_PATH, TREE_PATH, type ReadModel, type TreeKind, type TreeNode, type TreePage } from './types'
 
@@ -102,7 +106,7 @@ function PositionSearch({ kind, label, actionLabel, onPick }: { readonly kind: T
 
 /** sc_07 breadcrumbs to the root: buttons that refocus, the focused position last. */
 function Crumbs({ page, onFocus }: { readonly page: TreePage; readonly onFocus: (id: string | null) => void }) {
-  const crumb = `hover:text-primary transition-colors flex items-center gap-1 font-medium rounded ${FOCUS_RING}`
+  const crumb = `hover:text-primary transition-colors flex items-center gap-1 font-medium rounded min-h-6 ${FOCUS_RING}`
   return (
     <nav aria-label="Path to the top of the tree" className="bg-surface-container-lowest p-space-sm rounded-xl shadow-sm">
       <ol className="flex items-center gap-1.5 font-body-sm text-body-sm text-secondary flex-wrap">
@@ -111,7 +115,7 @@ function Crumbs({ page, onFocus }: { readonly page: TreePage; readonly onFocus: 
         {page.breadcrumbs.map((node) => (
           <li key={node.position_id} className="flex items-center gap-1.5">
             <Icon name="chevron_right" size={14} className="text-outline" />
-            <button type="button" className={crumb} onClick={() => onFocus(node.position_id)}>{nodeName(node)}<span className={`${MONO} text-outline`}>({node.position_ref})</span></button>
+            <button type="button" className={crumb} onClick={() => onFocus(node.position_id)}>{nodeName(node)}<span className={`${MONO} text-secondary`}>({node.position_ref})</span></button>
           </li>
         ))}
         {page.focus !== null && (
@@ -127,27 +131,34 @@ function Crumbs({ page, onFocus }: { readonly page: TreePage; readonly onFocus: 
   )
 }
 
-/** sc_07 focused node card, with a flat header (no gradient on work screens). */
-function FocusCard({ node }: { readonly node: TreeNode }) {
+/** The Dock query: from xl the inspector sits beside the tree, below it opens as a drawer. */
+const DOCK_QUERY = '(min-width: 1280px)'
+
+/** sc_07 focused node card, flat. The status shows only when it is not Active; "Position details" opens the inspector. */
+function FocusCard({ node, panelOpen, onToggle }: { readonly node: TreeNode; readonly panelOpen: boolean; readonly onToggle: () => void }) {
+  const name = nodeName(node)
+  const facts = [node.owner !== null && node.owner.external_ref !== name ? node.owner.external_ref : null, node.market_code, node.leg === null ? null : `leg ${node.leg}`].filter(Boolean).join(' · ')
   return (
-    <section aria-labelledby="focus-title" className="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden" data-testid="focus-node">
-      <div className="bg-primary px-space-md py-space-sm text-on-primary flex flex-col md:flex-row md:items-center justify-between gap-space-sm">
+    <section aria-labelledby="focus-title" className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md flex flex-col gap-space-xs" data-testid="focus-node">
+      <div className="flex flex-wrap items-start justify-between gap-space-sm">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 id="focus-title" className="font-title-md text-title-md font-bold tracking-tight break-words">{nodeName(node)}</h2>
-            <span className="font-data-mono-sm text-data-mono-sm bg-surface-container-lowest/20 px-2 py-0.5 rounded font-medium">{node.position_ref}</span>
+            <h2 id="focus-title" className="font-title-md text-title-md font-bold tracking-tight text-on-surface break-words">{name}</h2>
+            <span className="font-data-mono-sm text-data-mono-sm bg-surface-container px-2 py-0.5 rounded font-medium text-primary">{node.position_ref}</span>
+            {node.status !== 'active' && <span className="self-start"><StatusBadge {...positionBadge(node.status)} /></span>}
           </div>
-          <p className="font-caption text-caption text-primary-fixed mt-0.5">{[node.owner?.external_ref, node.market_code, node.leg === null ? null : `leg ${node.leg}`].filter(Boolean).join(' · ')}</p>
+          {facts !== '' && <p className="font-caption text-caption text-secondary mt-0.5">{facts}</p>}
         </div>
-        <StatusBadge {...positionBadge(node.status)} />
+        <Button icon="badge" aria-expanded={panelOpen} onClick={onToggle}>Position details</Button>
       </div>
-      <p className="px-space-md py-space-sm font-body-sm text-body-sm text-secondary">{countsText(node)}</p>
+      <p className="font-body-sm text-body-sm text-secondary">{countsText(node)}</p>
     </section>
   )
 }
 
-function TreeView({ params, query, onFocus }: { readonly params: ExplorerParams; readonly query: TreeQuery; readonly onFocus: (id: string | null) => void }) {
+function TreeView({ params, query, panel, onFocus, onPanel, onClearDate }: { readonly params: ExplorerParams; readonly query: TreeQuery; readonly panel: string | null; readonly onFocus: (id: string | null) => void; readonly onPanel: (panel: string | null) => void; readonly onClearDate: () => void }) {
   const pages = useCursorPages()
+  const docked = useMediaQuery(DOCK_QUERY)
   const page = useResource<TreePage>(TREE_PATH, { ...query, root: params.root ?? undefined, cursor: pages.cursor })
   const next = typeof page.meta.next_cursor === 'string' ? page.meta.next_cursor : null
   const model = (page.meta.read_model ?? null) as ReadModel | null
@@ -155,27 +166,31 @@ function TreeView({ params, query, onFocus }: { readonly params: ExplorerParams;
   if (page.data === null) return <LoadingState label="Loading the tree" />
   const { data } = page
   const label = data.focus === null ? 'Top-level positions' : `Positions under ${data.focus.position_ref}`
+  // Docked from xl (open unless closed, ?panel=closed); a drawer below xl, closed until asked for (?panel=position).
+  const panelOpen = data.focus !== null && (docked ? panel !== 'closed' : panel === 'position')
+  const togglePanel = () => onPanel(docked ? (panelOpen ? 'closed' : null) : (panelOpen ? null : 'position'))
   return (
     <div className="flex flex-col gap-space-md">
       <ReadModelBanner model={model} historical={query.as_of !== undefined} />
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
-        <div className="lg:col-span-8 flex flex-col gap-space-md min-w-0">
+      <InspectorLayout open={docked && panelOpen}
+        inspector={data.focus === null ? null : (
+          <InspectorPanel open={panelOpen} onClose={() => onPanel(docked ? 'closed' : null)} title={`Position ${data.focus.position_ref}`} description={data.focus.market_code} icon="badge">
+            <PositionDetails key={data.focus.position_id} positionId={data.focus.position_id} onFocus={onFocus} />
+          </InspectorPanel>
+        )}>
+        <div className="flex flex-col gap-space-md min-w-0">
           {data.focus !== null && <Crumbs page={data} onFocus={onFocus} />}
-          {data.focus !== null && <FocusCard node={data.focus} />}
+          {data.focus !== null && <FocusCard node={data.focus} panelOpen={panelOpen} onToggle={togglePanel} />}
           <h2 className="font-section-heading text-section-heading text-on-surface">{label}</h2>
           {data.children.length === 0
-            ? <EmptyState title={data.focus === null ? 'No position in this tree at that date.' : 'No position directly under this one at that date.'} />
+            ? <EmptyState title={data.focus === null ? 'No position in this tree at that date.' : 'No position directly under this one at that date.'}
+              action={data.focus === null && params.asOf !== '' ? <Button onClick={onClearDate}>Clear the date</Button> : undefined} />
             : (
               <ChildRows nodes={data.children} query={query} onFocus={onFocus} label={label}
                 pagination={{ hasPrevious: pages.hasPrevious, hasNext: next !== null, onPrevious: pages.previous, onNext: () => next !== null && pages.next(next) }} />
             )}
         </div>
-        {data.focus !== null && (
-          <div className="lg:col-span-4">
-            <PositionInspector key={data.focus.position_id} positionId={data.focus.position_id} onFocus={onFocus} />
-          </div>
-        )}
-      </div>
+      </InspectorLayout>
     </div>
   )
 }
@@ -202,34 +217,32 @@ export function GenealogyExplorer() {
   const viewing = params.viewer !== null
   const [picking, setPicking] = useState(false)
   const { query, problem } = treeQueryOf(params)
-  const focus = (id: string | null) => update({ root: id })
+  // A different position starts with the inspector in its default state for the screen size.
+  const focus = (id: string | null) => update({ root: id, panel: null })
   return (
     <>
       <PageHeader
         title="Genealogy"
-        summary="Sponsor and placement trees as of any date, read one level at a time. Changes go through genealogy cases."
+        summary="Who sponsors whom, now or on a past date. Changes go through genealogy cases."
         actions={viewing ? undefined : <Button icon="visibility" onClick={() => setPicking((value) => !value)} aria-expanded={picking}>View as distributor</Button>}
       />
-      <section aria-label="Explorer settings" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-space-sm bg-surface-container-low p-space-sm rounded-xl">
-        <div className="xl:col-span-5">
+      <section aria-label="Explorer settings" className="flex flex-col gap-space-sm bg-surface-container-low p-space-sm rounded-xl">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-space-sm items-end">
           <PositionSearch kind={viewing ? 'sponsor' : params.kind} label="Find a position" actionLabel="Focus" onPick={(node) => update({ root: node.position_id })} />
+          {!viewing && <SegmentedControl label="Tree kind" options={KINDS} value={params.kind} onChange={(kind) => update({ kind: kind === 'sponsor' ? null : kind })} />}
         </div>
         {viewing
-          ? <p className={`${NOTE} xl:col-span-7 self-center`}>Viewing as a distributor always shows the sponsor tree as it is now. Tree kind and dates apply again once you stop viewing.</p>
+          ? <p className={NOTE}>Viewing as a distributor always shows the sponsor tree as it is now. Tree kind and dates apply again once you stop viewing.</p>
           : (
-            <>
-              <div className="xl:col-span-3">
-                <SegmentedControl label="Tree kind" options={KINDS} value={params.kind} onChange={(kind) => update({ kind: kind === 'sponsor' ? null : kind })} />
-              </div>
-              <div className="xl:col-span-2">
+            // Dates are for looking back; today's tree needs neither. Closed until a date is chosen (the URL reopens it).
+            <Disclosure summary="Dates" meta={params.asOf === '' ? 'Today' : `As of ${formatDay(params.asOf)}${params.knownAt === '' ? '' : ', as recorded then'}`} defaultOpen={params.asOf !== ''}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-space-sm">
                 <TextInput label="As of (valid time)" type="date" value={params.asOf} helper="The end of that day, your local time."
                   onChange={(event) => update({ asOf: event.target.value, ...(event.target.value === '' ? { knownAt: null } : {}) })} />
-              </div>
-              <div className="xl:col-span-2">
                 <TextInput label="Known at (recorded)" type="datetime-local" optional value={params.knownAt} error={problem}
                   helper="Your local time: what was recorded by then." onChange={(event) => update({ knownAt: event.target.value })} />
               </div>
-            </>
+            </Disclosure>
           )}
       </section>
       {picking && !viewing && (
@@ -240,7 +253,8 @@ export function GenealogyExplorer() {
       )}
       {params.viewer !== null
         ? <DownlineView key={`${params.viewer}|${params.root ?? ''}`} viewerId={params.viewer} targetId={params.root ?? params.viewer} onFocus={focus} onStop={() => update({ viewer: null })} />
-        : <TreeView key={JSON.stringify([params.root, query])} params={params} query={query} onFocus={focus} />}
+        : <TreeView key={JSON.stringify([params.root, query])} params={params} query={query} panel={search.get('panel')} onFocus={focus}
+          onPanel={(panel) => update({ panel })} onClearDate={() => update({ asOf: null, knownAt: null })} />}
     </>
   )
 }

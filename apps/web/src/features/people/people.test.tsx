@@ -7,8 +7,8 @@ import { apiError, ok } from '../../test/fetch'
 import { adminMe, bodyOf, callsTo, fetchByRoute, headerOf, renderAs } from '../admin/test-support'
 import type { AgreementVersion, ParticipantType } from '../admin/settings/types'
 import { enrolBody, enrolErrors, type EnrolForm } from './enrol-dialog'
-import { ParticipantRecord, currentType } from './participant-record'
-import { PeopleList } from './people-list'
+import { ParticipantRecord, currentType, resolveTab } from './participant-record'
+import { PeopleList, positionsText } from './people-list'
 import { statusChoices } from './record-dialogs'
 import type { ParticipantDetail, ParticipantRow } from './types'
 import ParticipantPage from '../../app/(staff)/people/[id]/page'
@@ -81,9 +81,13 @@ describe('PeopleList', () => {
     navigation.search = 'q=Bea'
     const fetchMock = listRoutes()
     renderAs(SUPPORT, <PeopleList />, fetchMock)
-    const link = await screen.findByRole('link', { name: 'B-1' })
+    // The whole row is the link: the participant's name, then the reference (shown only because it differs).
+    const link = await screen.findByRole('link', { name: /^Bea Builder/ })
+    expect(link.textContent).toContain('B-1')
     expect(link.getAttribute('href')).toBe('/people/p1')
-    expect(within(link.closest('tr')!).getByText('1 (1 active)')).toBeTruthy()
+    expect(within(link.closest('tr')!).getByText('1 active')).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull()
+    expect(within(link.closest('tr')!).queryByText('Active')).toBeNull()
     expect(new URL(callsTo(fetchMock, 'GET', '/v1/participants')[0]![0], 'http://x').searchParams.get('q')).toBe('Bea')
     await user.selectOptions(screen.getByLabelText('Market'), 'm1')
     expect(navigation.router.replace).toHaveBeenLastCalledWith('/people?q=Bea&market=m1')
@@ -93,7 +97,7 @@ describe('PeopleList', () => {
 
   it('offers no enrolment to readers', async () => {
     renderAs(FINANCE, <PeopleList />, listRoutes())
-    await screen.findByRole('link', { name: 'B-1' })
+    await screen.findByRole('link', { name: /^Bea Builder/ })
     expect(screen.queryByRole('button', { name: 'Enrol participant' })).toBeNull()
   })
 
@@ -131,6 +135,14 @@ describe('PeopleList', () => {
     })
     expect(bodyOf(init)).not.toHaveProperty('contact')
     expect(headerOf(init, 'Idempotency-Key')).not.toBeNull()
+  })
+})
+
+describe('positionsText', () => {
+  it('leads with what is active', () => {
+    expect(positionsText({ count: 0, active: 0 })).toBe('No position')
+    expect(positionsText({ count: 1, active: 1 })).toBe('1 active')
+    expect(positionsText({ count: 2, active: 1 })).toBe('2 positions, 1 active')
   })
 })
 
@@ -178,8 +190,49 @@ describe('ParticipantRecord (SC-09)', () => {
     expect(screen.queryByRole('button', { name: 'Show contact' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Start case' }).getAttribute('href')).toBe('/cases/genealogy/new?position=pos1')
     expect(screen.getByRole('link', { name: 'Open in genealogy' }).getAttribute('href')).toBe('/genealogy?root=pos1')
-    expect(screen.getByRole('link', { name: 'Qualification history' }).getAttribute('href')).toBe('/people/p1/qualification') // SC-43
+    // SC-43: the qualification history is one step away, in the "More" menu.
+    await userEvent.setup().click(screen.getByRole('button', { name: /More/ }))
+    await userEvent.setup().click(await screen.findByRole('menuitem', { name: 'Qualification history' }))
+    expect(navigation.router.push).toHaveBeenCalledWith('/people/p1/qualification')
     expect(screen.queryByText(/Ledger statement|earning|rank|wallet/i)).toBeNull()
+  })
+
+  it('names the participant once: the reference is under the title only when it differs, and a healthy status shows no badge', async () => {
+    renderAs(SUPPORT, <ParticipantRecord participantId="p1" />, recordRoutes(detail()))
+    await screen.findByRole('heading', { level: 1, name: 'Bea Builder' })
+    expect(screen.getByText('B-1 · NL · Distributor (DIST) · enrolled', { exact: false })).toBeTruthy()
+    expect(screen.queryByText('Active')).toBeNull()
+    for (const label of ['Name', 'External reference', 'Market', 'Enrolled', 'Status']) expect(screen.queryByText(label)).toBeNull()
+    expect(screen.getByText('Email address')).toBeTruthy()
+    // Five tabs; the ten of earlier releases are folded into them.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Positions', 'Servicing', 'Payouts', 'Agreements and cases'])
+  })
+
+  it('shows the merged, duplicate-review and erased exceptions as badges', async () => {
+    renderAs(SUPPORT, <ParticipantRecord participantId="p1" />, recordRoutes(detail({ status: 'merged', merged_into: { id: 'p2', external_ref: 'B-2' }, pseudonymised_at: AT })))
+    await screen.findByRole('heading', { level: 1, name: 'Bea Builder' })
+    expect(screen.getAllByText('Merged').length).toBeGreaterThan(0)
+    expect(screen.getByText('Personal data erased', { selector: 'span' })).toBeTruthy()
+  })
+
+  it('opens the tab that now holds a legacy ?tab= id (tax and ledger link here)', () => {
+    expect(resolveTab(null)).toEqual({ tab: 'overview', section: null })
+    expect(resolveTab('positions')).toEqual({ tab: 'positions', section: null })
+    expect(resolveTab('types')).toEqual({ tab: 'positions', section: null })
+    expect(resolveTab('servicing')).toEqual({ tab: 'servicing', section: null })
+    expect(resolveTab('agreements')).toEqual({ tab: 'history', section: null })
+    expect(resolveTab('cases')).toEqual({ tab: 'history', section: null })
+    for (const legacy of ['banking', 'tax', 'holds', 'balances']) expect(resolveTab(legacy)).toEqual({ tab: 'payouts', section: `payouts-${legacy}` })
+    expect(resolveTab('nonsense')).toEqual({ tab: 'overview', section: null })
+  })
+
+  it('keeps the type history one tap away in the Positions tab, with Change type', async () => {
+    navigation.search = 'tab=types'
+    renderAs(SUPPORT, <ParticipantRecord participantId="p1" />, recordRoutes(detail()))
+    const history = (await screen.findByText('Type history')).closest('details')!
+    expect(within(history).getByRole('button', { name: 'Change type' })).toBeTruthy()
+    expect(within(history).getByText('In force')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Positions', selected: true })).toBeTruthy()
   })
 
   it('shows contact only through the step-up dialog, with the chosen fields', async () => {
