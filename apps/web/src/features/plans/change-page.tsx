@@ -103,27 +103,68 @@ function itemDetail(item: Item, governance: Governance): string | null {
   return null
 }
 
-/** sc_44 stage list: each gate with ok/missing and the reason. */
-function Checklist({ governance }: { readonly governance: Governance }) {
+/**
+ * Which stage each gate belongs to, so every gate has one label and one state and the stages group them (the stage
+ * cards and the checklist were two lists with different words). `approvals` is the compliance review's outcome and
+ * the activation approval that the Scheduled stage waits for.
+ */
+const STAGE_GATES: readonly (readonly GovernanceKey[])[] = [
+  ['transitions'], // Draft
+  ['simulation', 'goldens'], // Simulation
+  ['guardrails', 'approvals'], // Compliance review
+  ['filing'], // Filing
+  ['notice'], // Notice
+  [], // Scheduled
+]
+
+const STAGE_STATUS: Readonly<Record<Step['status'], { readonly text: string; readonly icon: string; readonly tone: string }>> = {
+  done: { text: 'Done', icon: 'check_circle', tone: 'text-tertiary' },
+  current: { text: 'Current stage', icon: 'radio_button_checked', tone: 'text-primary' },
+  blocked: { text: 'Blocked', icon: 'block', tone: 'text-error' },
+  todo: { text: 'To do', icon: 'radio_button_unchecked', tone: 'text-secondary' },
+}
+
+/** sc_44 stages: the six stages of the change, each with the gates that decide it (state and reason, once). */
+function Stages({ governance, steps }: { readonly governance: Governance; readonly steps: readonly Step[] }) {
   return (
-    <section className={SECTION} aria-labelledby="checklist-title" data-testid="card">
-      <SectionHead id="checklist-title" icon="timeline" title="Checks before scheduling" note="Each gate with its state; the server checks them again when the version is scheduled." />
-      <ul aria-label="Checks before scheduling" className="space-y-3">
-        {governance.items.map((item) => {
-          const extra = itemDetail(item, governance)
+    <section className={SECTION} aria-labelledby="stages-title" data-testid="card">
+      <SectionHead id="stages-title" icon="timeline" title="Stages and checks" note="Each stage with the checks that decide it; the server checks them again when the version is scheduled." />
+      <ul aria-label="Checks before scheduling" className="flex flex-col gap-space-md">
+        {steps.map((step, index) => {
+          const keys = STAGE_GATES[index] ?? []
+          const status = STAGE_STATUS[step.status]
+          const rows = keys.flatMap((key) => itemOf(governance, key) ?? [])
           return (
-            <li key={item.key} className="flex items-start gap-space-md p-space-sm rounded-lg bg-surface-container-low">
-              <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm ${item.ok ? 'bg-tertiary-fixed text-on-tertiary-fixed' : 'bg-error-container text-on-error-container'}`}>
-                <Icon name={item.ok ? 'check' : 'priority_high'} size={18} />
-              </span>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-space-xs">
-                  <span className="font-section-heading text-section-heading text-on-surface">{ITEM_LABELS[item.key]}</span>
-                  <span className={`font-caption text-caption px-2 py-0.5 rounded bg-surface-container-lowest font-semibold uppercase ${item.ok ? 'text-tertiary' : 'text-error'}`}>{item.ok ? 'OK' : 'Missing'}</span>
-                </div>
-                {item.reason !== null && <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{item.reason}</p>}
-                {extra !== null && <p className={`${MONO} text-secondary mt-1`}>{extra}</p>}
-              </div>
+            <li key={step.label} aria-current={step.status === 'current' ? 'step' : undefined} className="flex flex-col gap-space-xs">
+              <h3 className="flex flex-wrap items-center gap-space-xs font-section-heading text-section-heading text-on-surface">
+                <span className="font-data-mono-sm text-data-mono-sm text-secondary">{index + 1}</span>
+                {step.label}
+                <span className={`inline-flex items-center gap-1 font-caption text-caption font-semibold ${status.tone}`}><Icon name={status.icon} size={16} />{status.text}</span>
+                {/* A stage with no gate of its own says its one fact here (when it takes effect); the others say theirs in their rows. */}
+                {rows.length === 0 && step.detail !== undefined && <span className="font-body-sm text-body-sm text-secondary font-normal">{step.detail}</span>}
+              </h3>
+              {rows.length > 0 && (
+                <ul className="flex flex-col gap-space-xs">
+                  {rows.map((item) => {
+                    const extra = itemDetail(item, governance)
+                    return (
+                      <li key={item.key} className="flex items-start gap-space-sm p-space-sm rounded-lg bg-surface-container-low">
+                        <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${item.ok ? 'bg-tertiary-fixed text-on-tertiary-fixed' : 'bg-error-container text-on-error-container'}`}>
+                          <Icon name={item.ok ? 'check' : 'priority_high'} size={16} />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-space-xs">
+                            <span className="font-body-md text-body-md font-semibold text-on-surface">{ITEM_LABELS[item.key]}</span>
+                            <span className={`font-caption text-caption font-semibold uppercase ${item.ok ? 'text-tertiary' : 'text-error'}`}>{item.ok ? 'OK' : 'Missing'}</span>
+                          </div>
+                          {item.reason !== null && <p className="font-body-sm text-body-sm text-on-surface-variant">{item.reason}</p>}
+                          {extra !== null && <p className={`${MONO} text-secondary`}>{extra}</p>}
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </li>
           )
         })}
@@ -168,22 +209,26 @@ function Filings({ governance, onRecord }: { readonly governance: Governance; re
         note={required.length === 0 ? 'No market requires a filing.' : `Required for ${required.map((f) => f.market.code).join(', ')} before the version is scheduled.`} />
       <DataTable
         bare
-        stackOnPhone
         caption="Filing status per plan market"
         density="compact"
         columns={[
           { key: 'market', header: 'Market', cell: (row) => <span className={`${MONO} font-bold text-primary`}>{row.market.code}</span> },
-          { key: 'required', header: 'Required', cell: (row) => (row.required ? 'Yes' : 'No') },
-          { key: 'required_by', header: 'Required by', cell: (row) => requiredByText(requiredBy, row.market.id) },
-          { key: 'status', header: 'Status', cell: (row) => (row.current === null
-            ? <StatusBadge state={row.required ? 'blocked' : 'retired'} label={row.required ? 'Missing' : 'Not recorded'} />
-            : <StatusBadge state={row.current.status === 'not_required' ? 'retired' : 'accepted'} label={FILING_LABELS[row.current.status]} />) },
-          { key: 'reference', header: 'Reference', cell: (row) => <span className={MONO}>{row.current?.reference ?? '—'}</span> },
-          { key: 'date', header: 'Date', cell: (row) => <span className={MONO}>{row.current?.filed_on ?? '—'}</span> },
-          { key: 'evidence', header: 'Evidence', cell: (row) => <FilingCell filing={row.current} /> },
-          { key: 'recorded', header: 'Recorded', cell: (row) => (row.current === null ? '—' : <span className="flex flex-col"><span>{who(row.current.recorded_by)}</span><span className={`${MONO} text-secondary`}>{formatDateTime(row.current.recorded_at)}</span>{row.current.note !== null && <span className="text-secondary">{row.current.note}</span>}</span>) },
-          { key: 'history', header: 'History', cell: (row) => <History history={row.history} /> },
-          ...(onRecord === undefined ? [] : [{ key: 'actions', header: 'Actions', align: 'end' as const, cell: (row: Governance['filings'][number]) => (
+          { key: 'required', header: 'Required', cell: (row) => (row.required
+            ? <span className="flex flex-col"><span>Yes</span><span className="font-caption text-caption text-secondary">{requiredByText(requiredBy, row.market.id)}</span></span>
+            : 'No') },
+          { key: 'status', header: 'Status', cell: (row) => (
+            <span className="flex flex-col items-start gap-0.5">
+              {row.current === null
+                ? <StatusBadge state={row.required ? 'blocked' : 'retired'} label={row.required ? 'Missing' : 'Not recorded'} />
+                : <StatusBadge state={row.current.status === 'not_required' ? 'retired' : 'accepted'} label={FILING_LABELS[row.current.status]} />}
+              {row.current !== null && <span className="font-caption text-caption text-secondary">{who(row.current.recorded_by)} · {formatDateTime(row.current.recorded_at)}</span>}
+              {row.current?.note != null && <span className="font-caption text-caption text-secondary">{row.current.note}</span>}
+            </span>
+          ) },
+          { key: 'reference', header: 'Reference · date', cell: (row) => (row.current === null ? null : <span className={MONO}>{[row.current.reference, row.current.filed_on].filter((part) => part != null && part !== '').join(' · ') || '—'}</span>) },
+          { key: 'evidence', header: 'Evidence', cell: (row) => (row.current?.document_id == null ? null : <FilingCell filing={row.current} />) },
+          { key: 'history', header: 'History', phone: 'hide', cell: (row) => <History history={row.history} /> },
+          ...(onRecord === undefined ? [] : [{ key: 'actions', header: 'Actions', align: 'end' as const, phone: 'footer' as const, cell: (row: Governance['filings'][number]) => (
             <Button size="sm" icon="upload_file" aria-label={`Record filing for ${row.market.code}`} onClick={() => onRecord(row.market)}>Record filing</Button>
           ) }]),
         ]}
@@ -195,7 +240,8 @@ function Filings({ governance, onRecord }: { readonly governance: Governance; re
   )
 }
 
-function NoticeCard({ governance }: { readonly governance: Governance }) {
+/** The notice period and the two approvals in one card: both are "what happens at scheduling, and who agreed". */
+function NoticeAndApprovals({ governance }: { readonly governance: Governance }) {
   const { notice } = governance
   const fact = (label: string, value: string) => (
     <div className="flex items-center justify-between gap-space-sm">
@@ -203,64 +249,50 @@ function NoticeCard({ governance }: { readonly governance: Governance }) {
       <dd className={`${MONO} text-on-surface text-right`}>{value}</dd>
     </div>
   )
+  const approval = (label: string, record: ApprovalRecord | null, waiting: string) => (
+    <li className="flex flex-col gap-0.5">
+      <span className="font-caption text-caption text-secondary uppercase font-semibold">{label}</span>
+      {record === null
+        ? <span className="font-body-sm text-body-sm text-secondary">{waiting}</span>
+        : <span className="font-body-md text-body-md text-on-surface"><span className="font-semibold">{who(record.by)}</span> <span className={`${MONO} text-secondary`}>approved {formatDateTime(record.at)}</span></span>}
+    </li>
+  )
   return (
     <section className={SECTION} aria-labelledby="notice-title">
-      <SectionHead id="notice-title" icon="calendar_month" title="Notice" note="Distributors are notified in the transaction that schedules the version." />
+      <SectionHead id="notice-title" icon="calendar_month" title="Notice and approvals" note="Distributors are notified in the transaction that schedules the version. Two people other than the authors approve a plan change." />
       <dl className="flex flex-col gap-space-xs p-space-sm rounded-lg bg-surface-container-low">
         {fact('Notice period', notice.days === null ? 'No notice period set' : `${notice.days} days`)}
         {fact('Earliest effective date', notice.earliest_effective_on ?? '—')}
         {fact('Sent at', notice.sent_at === null ? 'Not sent yet' : formatDateTime(notice.sent_at))}
         {fact('Recipients', notice.recipients === null ? '—' : String(notice.recipients))}
       </dl>
-    </section>
-  )
-}
-
-function ApprovalsCard({ governance }: { readonly governance: Governance }) {
-  const row = (label: string, record: ApprovalRecord | null, waiting: string) => (
-    <li className="p-space-sm rounded-lg bg-surface-container-low flex flex-col gap-1">
-      <span className="font-caption text-caption text-secondary uppercase font-semibold">{label}</span>
-      {record === null
-        ? <span className="font-body-sm text-body-sm text-secondary">{waiting}</span>
-        : <><span className="font-body-md text-body-md font-semibold text-on-surface">{who(record.by)}</span><span className={`${MONO} text-secondary`}>Approved {formatDateTime(record.at)}</span></>}
-    </li>
-  )
-  return (
-    <section className={SECTION} aria-labelledby="approvals-title">
-      <SectionHead id="approvals-title" icon="draw" title="Approvals" note="Two people other than the authors approve a plan change." />
-      <ul className="flex flex-col gap-space-sm">
-        {row('Compliance approval', governance.approvals.compliance, 'Waiting for a compliance officer')}
-        {row('Activation (scheduling)', governance.approvals.activation, 'Waiting for a Finance approver')}
+      <ul className="flex flex-col gap-space-sm p-space-sm rounded-lg bg-surface-container-low" aria-label="Approvals">
+        {approval('Compliance approval', governance.approvals.compliance, 'Waiting for a compliance officer')}
+        {approval('Activation (scheduling)', governance.approvals.activation, 'Waiting for a Finance approver')}
       </ul>
     </section>
   )
 }
 
-/** Declared transitions with a link to the SC-04 Transitions tab, and the first run's transition report once one exists. */
-function TransitionsCard({ plan, version, firstRunId }: { readonly plan: PlanDetail; readonly version: VersionView; readonly firstRunId: string | null }) {
+/** How many transitions are declared, with the link to the Transitions tab and the first run's transition report. */
+function TransitionsLine({ plan, version, firstRunId }: { readonly plan: PlanDetail; readonly version: VersionView; readonly firstRunId: string | null }) {
   const run = useResource<{ readonly period_id: string }>(firstRunId === null ? null : `/v1/runs/${firstRunId}`)
   return (
-    <section className={SECTION} aria-labelledby="transitions-title">
-      <SectionHead id="transitions-title" icon="swap_horiz" title="Transitions" note="How each state item of the previous version enters this one." />
-      {version.transitions.length === 0
-        ? <p className={NOTE}>No transition is declared.</p>
-        : (
-          <ul aria-label="Declared transitions" className="grid grid-cols-1 md:grid-cols-2 gap-space-sm">
-            {version.transitions.map((t) => (
-              <li key={t.state_item} className="p-space-sm rounded-lg bg-surface-container-low flex flex-col">
-                <span className={`${MONO} font-semibold text-on-surface`}>{t.state_item}</span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">{RULE_LABELS[t.rule]}{t.reason === null ? '' : `: ${t.reason}`}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+    <section className={`${SECTION} sm:flex-row sm:items-center sm:justify-between`} aria-labelledby="transitions-title">
+      <div className="flex items-center gap-space-sm min-w-0">
+        <Icon name="swap_horiz" size={20} className="text-primary shrink-0" />
+        <div className="min-w-0">
+          <h2 id="transitions-title" className="font-section-heading text-section-heading text-on-surface">Transitions</h2>
+          <p className="font-body-sm text-body-sm text-secondary">{version.transitions.length === 0 ? 'No transition is declared.' : `${countLabel(version.transitions.length, 'transition')} declared: how each state item of the previous version enters this one.`}</p>
+          {firstRunId === null && <p className={NOTE}>The transition report appears once a period runs under this version.</p>}
+          {firstRunId !== null && run.error !== null && <p className={NOTE}>A run reviewer can open the transition report of the first run under this version.</p>}
+        </div>
+      </div>
       <div className="flex flex-wrap items-center gap-space-sm">
         <LinkButton size="sm" icon="open_in_new" href={`${versionPage(plan.id, version.version)}?tab=transitions`}>Open the Transitions tab</LinkButton>
         {firstRunId !== null && run.data !== null && (
           <LinkButton size="sm" icon="compare_arrows" href={`${reviewPath(run.data.period_id, firstRunId)}?tab=changes`}>Transition report</LinkButton>
         )}
-        {firstRunId === null && <span className={NOTE}>The transition report appears once a period runs under this version.</span>}
-        {firstRunId !== null && run.error !== null && <span className={NOTE}>A run reviewer can open the transition report of the first run under this version.</span>}
       </div>
     </section>
   )
@@ -304,30 +336,35 @@ function ChangeScreen({ plan, version, governance, data, reload }: ChangeScreenP
     market: (id) => plan.markets.find((m) => m.id === id)?.code ?? 'a plan market',
   }
   const mayRecord = !readOnly && can('plan.approve') && (version.state === 'in_review' || version.state === 'approved')
+  const steps = changeSteps(governance, zone)
+  // Where the change is: its current stage; failing that the first stage that is blocked or still to do.
+  const position = [steps.findIndex((step) => step.status === 'current'), steps.findIndex((step) => step.status === 'blocked'), steps.findIndex((step) => step.status === 'todo')].find((index) => index !== -1) ?? -1
+  const progress = position === -1 ? 'All stages done' : `Step ${position + 1} of ${steps.length} · ${steps[position]!.label}`
+  const openChecks = governance.items.filter((item) => !item.ok).length
   return (
-    <div className="flex flex-col gap-space-md pb-56 md:pb-28">
+    <div className="flex flex-col gap-space-md pb-24">
       <PageHeader
         breadcrumbs={[{ label: 'Plans', href: '/plans' }, { label: plan.name }, { label: `Version ${version.version}`, href: versionPage(plan.id, version.version) }, { label: 'Change workflow' }]}
-        eyebrow={`${plan.name} · version ${version.version}`}
         title="Plan change workflow"
         state={<StatusBadge state={version.state} label={STATE_LABELS[version.state]} />}
         summary="A plan change is simulated, reviewed by compliance, filed where a market requires it, announced with notice, and scheduled by a Finance approver."
+        meta={<><span>{plan.name}</span><span>Version {version.version}</span><span>{progress}</span></>}
         actions={<LinkButton href={versionPage(plan.id, version.version)} icon="arrow_back">Back to the version</LinkButton>}
       />
       {refusal !== null && <RefusalBanner error={refusal} names={names} />}
-      <Stepper label="Plan change stages" steps={changeSteps(governance, zone)} />
+      <Stepper label="Plan change stages" variant="line" steps={steps} />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
         <div className="lg:col-span-8 flex flex-col gap-space-md min-w-0">
-          <Checklist governance={governance} />
+          <Stages governance={governance} steps={steps} />
           <Filings governance={governance} onRecord={mayRecord ? (market) => setRecording({ planId: plan.id, version: version.version, market }) : undefined} />
-          <TransitionsCard plan={plan} version={version} firstRunId={governance.first_run_id} />
+          <TransitionsLine plan={plan} version={version} firstRunId={governance.first_run_id} />
         </div>
         <div className="lg:col-span-4 flex flex-col gap-space-md min-w-0">
-          <NoticeCard governance={governance} />
-          <ApprovalsCard governance={governance} />
+          <NoticeAndApprovals governance={governance} />
         </div>
       </div>
-      <GovernanceBar scope={scope} names={names} markets={markets} onRefused={setRefusal} scheduleNote={scheduleNote(governance)} />
+      <GovernanceBar scope={scope} names={names} markets={markets} onRefused={setRefusal} scheduleNote={scheduleNote(governance)}
+        checks={openChecks === 0 ? 'All checks pass' : `${countLabel(openChecks, 'check')} open`} />
       {recording !== null && <FilingDialog target={recording} onClose={() => setRecording(null)} onRecorded={() => { setRecording(null); reload() }} />}
     </div>
   )

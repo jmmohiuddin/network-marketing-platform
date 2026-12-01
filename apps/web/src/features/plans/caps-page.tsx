@@ -7,15 +7,17 @@ import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
-import { KpiCard } from '../../components/kpi-card'
+import { Disclosure } from '../../components/disclosure'
 import { ConfirmDialog } from '../../components/modal'
 import { PageHeader } from '../../components/page-header'
+import { RowMenu } from '../../components/row-menu'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { useToast } from '../../components/toast'
 import { countLabel } from '../../lib/format'
 import { errorMessage } from '../../lib/messages'
 import { useSession } from '../../lib/session'
+import { useMediaQuery } from '../../lib/use-media-query'
 import { useResource } from '../../lib/use-resource'
 import { isUuid } from '../admin/format'
 import { LoadFailure } from '../admin/page-states'
@@ -33,6 +35,14 @@ export const capsInOrder = (rules: readonly Rule[]): Rule[] =>
 /** Ordinal writes that make `order` the precedence: position i gets ordinal i (only rules whose ordinal changes). */
 export function ordinalWrites(order: readonly Rule[]): { readonly rule: Rule; readonly ordinal: number }[] {
   return order.flatMap((rule, ordinal) => (rule.ordinal === ordinal ? [] : [{ rule, ordinal }]))
+}
+
+/** "2 caps apply top to bottom, then 1 pool." in words, for any count. */
+function capsSummary(caps: number, pools: number): string {
+  const poolText = pools === 0 ? '' : ` then ${countLabel(pools, 'pool')}`
+  if (caps === 0) return pools === 0 ? 'No cap or pool yet.' : `No cap yet, ${countLabel(pools, 'pool')}.`
+  if (caps === 1) return `1 cap applies${poolText === '' ? '.' : `,${poolText}.`}`
+  return `${caps} caps apply top to bottom${poolText === '' ? '.' : `,${poolText}.`}`
 }
 
 const removed = (cap: CapEffect): bigint => cap.affected.reduce((sum, a) => sum + BigInt(a.before_minor) - BigInt(a.after_minor), 0n)
@@ -72,14 +82,15 @@ function CapRow({ cap, index, count, canEdit, busy, errors, onMove, onEdit, onDe
   return (
     <li className="flex flex-col gap-space-xs p-space-sm bg-surface-container-low rounded">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm">
-        <div className="flex items-center gap-space-sm min-w-0">
+        <div className="flex items-start gap-space-sm min-w-0">
           <span className={`w-6 h-6 rounded bg-surface-container-high text-primary ${MONO} flex items-center justify-center font-bold shrink-0`}>{index + 1}</span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex flex-col gap-0.5">
+            {/* What the cap does, in plain language, is the row's own line; its key and method are the secondary one. */}
+            <span className="font-body-sm text-body-sm text-on-surface">{cap.rendering}</span>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-body-sm text-body-sm font-semibold text-on-surface">{cap.rule_key}</span>
-              <span className={`px-1.5 rounded bg-surface-container-high text-primary ${MONO} text-[10px]`}>{CAP_METHOD_LABELS[method] ?? method}</span>
+              <span className={`${MONO} font-semibold text-secondary`}>{cap.rule_key}</span>
+              <span className={`px-1.5 rounded bg-surface-container-high text-primary ${MONO} text-[11px]`}>{CAP_METHOD_LABELS[method] ?? method}</span>
             </div>
-            <span className="font-caption text-[11px] text-secondary">{cap.rendering}</span>
           </div>
         </div>
         {canEdit && (
@@ -87,7 +98,7 @@ function CapRow({ cap, index, count, canEdit, busy, errors, onMove, onEdit, onDe
             <Button id={moveButtonId(cap.rule_key, -1)} size="sm" icon="arrow_upward" aria-label={`Move ${cap.rule_key} up`} disabled={index === 0 || busy} onClick={() => onMove(-1)}>Up</Button>
             <Button id={moveButtonId(cap.rule_key, 1)} size="sm" icon="arrow_downward" aria-label={`Move ${cap.rule_key} down`} disabled={index === count - 1 || busy} onClick={() => onMove(1)}>Down</Button>
             <Button size="sm" icon="edit" aria-label={`Edit cap ${cap.rule_key}`} disabled={busy} onClick={onEdit}>Edit</Button>
-            <Button size="sm" variant="destructive" aria-label={`Delete cap ${cap.rule_key}`} disabled={busy} onClick={onDelete}>Delete</Button>
+            <RowMenu label={`More actions for ${cap.rule_key}`} items={[{ label: 'Delete cap', ariaLabel: `Delete cap ${cap.rule_key}`, icon: 'delete', destructive: true, disabled: busy, onSelect: onDelete }]} />
           </div>
         )}
       </div>
@@ -105,6 +116,7 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
   const pathname = usePathname()
   const params = useSearchParams()
   const { can, readOnly } = useSession()
+  const wide = useMediaQuery('(min-width: 1024px)')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleting, setDeleting] = useState<Rule | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -166,14 +178,17 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
     setDeleting(null)
     reload()
   }
-  const methods = [...new Set(caps.map((c) => CAP_METHOD_LABELS[(c.params.method as { type?: string } | undefined)?.type ?? ''] ?? ''))].filter(Boolean)
+  // One preview body, shown in a card from lg and in a disclosure below it (rendered once: it loads its own data).
+  const previewBody = previewId === null
+    ? <p className={NOTE}>{canPreview ? 'Choose Preview on period to simulate this version and see what each cap removes.' : 'Previews need the plan simulation permission.'}</p>
+    : <Preview planId={plan.id} version={version} simulationId={previewId} currency={previewCurrency} />
   return (
     <div className="flex flex-col gap-space-lg">
       <PageHeader
         breadcrumbs={[{ label: 'Plans', href: '/plans' }, { label: plan.name }, { label: `Version ${version.version}`, href: versionPage(plan.id, version.version) }, { label: 'Caps and pools' }]}
         title="Caps and pools"
         state={<StatusBadge state={version.state} label={STATE_LABELS[version.state]} />}
-        summary={`${plan.name}, version ${version.version}: ceilings on bonuses in precedence order and pools shared by qualifying payees.`}
+        summary={`${plan.name}, version ${version.version}. ${capsSummary(caps.length, pools.length)} Removed amounts are not earned.`}
         actions={(
           <>
             {canPreview && <Button icon="query_stats" variant={scope.canEdit ? 'secondary' : 'primary'} data-testid={scope.canEdit ? undefined : 'primary-action'} onClick={() => setPreviewing(true)}>Preview on period</Button>}
@@ -184,12 +199,6 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
       {failure !== null && (
         <Banner tone="danger" title={failure.partial ? 'The new order was saved only in part; check it and try again.' : 'The order was not saved'}>{errorMessage(failure.error)}</Banner>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md" data-testid="kpis">
-        <KpiCard label="Caps and pools" value={`${countLabel(caps.length, 'cap')} · ${countLabel(pools.length, 'pool')}`} icon="toll" />
-        <KpiCard label="Cap methods" value={methods.length === 0 ? null : methods.join(', ')} icon="waterfall_chart" detail={methods.length === 0 ? 'No cap yet' : undefined} />
-        <KpiCard label="Precedence" value={caps.length < 2 ? null : 'Ordered'} icon="format_list_numbered" detail={caps.length < 2 ? 'Set when two caps overlap' : 'Caps apply top to bottom'} />
-        <KpiCard label="Residue" value="Breakage" icon="account_balance" detail="Removed amounts are not earned." />
-      </div>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         <div className="lg:col-span-8 flex flex-col gap-space-lg">
           {editing?.kind === 'cap' && <CapForm key={editing.rule?.rule_key ?? 'new'} scope={scope} cap={editing.rule} ordinal={editing.rule?.ordinal ?? caps.reduce((next, c) => Math.max(next, c.ordinal + 1), 0)} onDone={() => setEditing(null)} />}
@@ -215,14 +224,14 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
               {pools.map((pool) => (
                 <li key={pool.rule_key} className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm p-space-sm bg-surface-container-low rounded">
                   <div className="min-w-0">
-                    <span className="font-body-sm text-body-sm font-semibold text-on-surface">{pool.rule_key}</span>
-                    <p className="font-caption text-[11px] text-secondary">{pool.rendering}</p>
+                    <p className="font-body-sm text-body-sm text-on-surface">{pool.rendering}</p>
+                    <span className={`${MONO} font-semibold text-secondary`}>{pool.rule_key}</span>
                     {errorsOf(pool.rule_key).map((message) => <p key={message} className="font-caption text-caption text-error">{message}</p>)}
                   </div>
                   {scope.canEdit && (
-                    <span className="flex gap-space-xs shrink-0">
+                    <span className="flex items-center gap-space-xs shrink-0">
                       <Button size="sm" icon="edit" aria-label={`Edit pool ${pool.rule_key}`} disabled={moving} onClick={() => setEditing({ kind: 'pool', rule: pool })}>Edit</Button>
-                      <Button size="sm" variant="destructive" aria-label={`Delete pool ${pool.rule_key}`} disabled={moving} onClick={() => setDeleting(pool)}>Delete</Button>
+                      <RowMenu label={`More actions for ${pool.rule_key}`} items={[{ label: 'Delete pool', ariaLabel: `Delete pool ${pool.rule_key}`, icon: 'delete', destructive: true, disabled: moving, onSelect: () => setDeleting(pool) }]} />
                     </span>
                   )}
                 </li>
@@ -230,14 +239,16 @@ function CapsScreen({ plan, version, data }: { readonly plan: PlanDetail; readon
             </ul>
           </section>
         </div>
-        <section aria-labelledby="preview-title" className="lg:col-span-4 bg-surface-container-lowest rounded shadow-sm overflow-hidden">
-          <div className="p-space-md bg-surface-container-low"><CardHead id="preview-title" icon="visibility" title="Preview" note="Simulated on an ended period: payees affected and amounts removed per cap." /></div>
-          <div className="p-space-md">
-            {previewId === null
-              ? <p className={NOTE}>{canPreview ? 'Choose Preview on period to simulate this version and see what each cap removes.' : 'Previews need the plan simulation permission.'}</p>
-              : <Preview planId={plan.id} version={version} simulationId={previewId} currency={previewCurrency} />}
-          </div>
-        </section>
+        <aside className="lg:col-span-4">
+          {wide ? (
+            <section aria-labelledby="preview-title" className="bg-surface-container-lowest rounded shadow-sm overflow-hidden">
+              <div className="p-space-md bg-surface-container-low"><CardHead id="preview-title" icon="visibility" title="Preview" note="Simulated on an ended period: payees affected and amounts removed per cap." /></div>
+              <div className="p-space-md">{previewBody}</div>
+            </section>
+          ) : (
+            <Disclosure summary="Preview" meta={previewId === null ? 'Not run' : undefined} defaultOpen={previewId !== null}>{previewBody}</Disclosure>
+          )}
+        </aside>
       </div>
       {previewing && (
         <RunSimulationDialog plan={plan} versionId={version.id} title="Preview on period" onClose={() => setPreviewing(false)}

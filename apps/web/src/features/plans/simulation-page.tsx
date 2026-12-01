@@ -6,7 +6,7 @@ import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { MeterBar } from '../../components/charts'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
-import { KpiCard } from '../../components/kpi-card'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { PageHeader } from '../../components/page-header'
 import { LoadingState, NotAvailable } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
@@ -37,6 +37,28 @@ const TABS = [
 const running = (d: SimulationDetail) => d.simulation.state === 'queued' || d.simulation.state === 'running'
 
 /** Payee impact: per payee baseline, simulated and change, largest change first (GET …/payees?sort=delta, plan.simulate). */
+const BY_BONUS_SHOWN = 3
+
+/** A payee's change per bonus: the three that moved most, the rest one tap away (a long caption on every row hid the table). */
+function ByBonus({ rows, currency }: { readonly rows: PayeeImpact['by_rule']; readonly currency: Currency | null }) {
+  const change = (r: PayeeImpact['by_rule'][number]) => BigInt(r.simulated_minor) - BigInt(r.baseline_minor)
+  const size = (r: PayeeImpact['by_rule'][number]) => (change(r) < 0n ? -change(r) : change(r))
+  const sorted = [...rows].sort((a, b) => (size(b) > size(a) ? 1 : size(b) < size(a) ? -1 : a.rule_key.localeCompare(b.rule_key)))
+  const text = (r: PayeeImpact['by_rule'][number]) => `${r.rule_key}: ${delta(change(r).toString(), currency)}`
+  const rest = sorted.slice(BY_BONUS_SHOWN)
+  return (
+    <span className="flex flex-col gap-0.5 font-caption text-caption text-secondary">
+      <span>{sorted.slice(0, BY_BONUS_SHOWN).map(text).join(' · ')}</span>
+      {rest.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-primary font-semibold">+{rest.length} more</summary>
+          <span>{rest.map(text).join(' · ')}</span>
+        </details>
+      )}
+    </span>
+  )
+}
+
 function PayeeImpactTab({ simulationId, currency }: { readonly simulationId: string; readonly currency: Currency | null }) {
   const { can } = useSession()
   const list = usePagedList<PayeeImpact>(`${SIMULATIONS_PATH}/${simulationId}/payees`, { sort: 'delta' })
@@ -59,7 +81,7 @@ function PayeeImpactTab({ simulationId, currency }: { readonly simulationId: str
     { key: 'baseline', header: 'Baseline', align: 'end', cell: (p) => money(p.baseline_minor, currency) },
     { key: 'simulated', header: 'Simulated', align: 'end', cell: (p) => money(p.simulated_minor, currency) },
     { key: 'delta', header: 'Change', align: 'end', cell: (p) => delta(p.delta_minor, currency) },
-    { key: 'rules', header: 'By bonus', cell: (p) => <span className="font-caption text-caption text-secondary">{p.by_rule.map((r) => `${r.rule_key}: ${delta((BigInt(r.simulated_minor) - BigInt(r.baseline_minor)).toString(), currency)}`).join(' · ')}</span> },
+    { key: 'rules', header: 'By bonus', cell: (p) => <ByBonus rows={p.by_rule} currency={currency} /> },
   ]
   if (!can('plan.simulate')) return <p className={`${CARD} ${NOTE}`}>Per-payee results need the plan simulation permission. The totals, bonuses and distribution are shown in the other tabs.</p>
   return (
@@ -155,14 +177,14 @@ function SimulationScreen({ plan, version, data, detail, onRerun }: {
       )}
       {done && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md" data-testid="kpis">
-            <KpiCard label="Simulated total" value={money(totals.simulated_minor, currency)} icon="calculate" />
-            <KpiCard label="Baseline total" value={totals.baseline_minor === null ? null : money(totals.baseline_minor, currency)} icon="history" detail={totals.baseline_minor === null ? 'The period has no committed run.' : 'Regular lines of the committed run'} />
-            <KpiCard label="Change" value={totals.delta_minor === null ? null : delta(totals.delta_minor, currency)} icon="compare_arrows" detail={totals.delta_minor === null ? 'No baseline to compare with.' : undefined} />
-            <KpiCard label="Payees changed" value={comparison.payees_changed.toLocaleString()} icon="group" />
-          </div>
+          <KpiStrip>
+            <KpiStat label="Simulated total" value={money(totals.simulated_minor, currency)} />
+            <KpiStat label="Baseline total" value={totals.baseline_minor === null ? null : money(totals.baseline_minor, currency)} detail={totals.baseline_minor === null ? 'The period has no committed run.' : 'Regular lines of the committed run'} />
+            <KpiStat label="Change" value={totals.delta_minor === null ? null : delta(totals.delta_minor, currency)} detail={totals.delta_minor === null ? 'No baseline to compare with.' : undefined} />
+            <KpiStat label="Payees changed" value={comparison.payees_changed.toLocaleString()} />
+          </KpiStrip>
           <div>
-            <Tabs label="Simulation views" idPrefix="simulation" tabs={TABS} selected={tab} onSelect={selectTab} />
+            <Tabs label="Simulation views" idPrefix="simulation" tabs={TABS} selected={tab} onSelect={selectTab} phoneSelect />
             <TabPanel idPrefix="simulation" tabId={tab}>
               {tab === 'payees' && <PayeeImpactTab simulationId={simulation.id} currency={currency} />}
               {tab === 'bonuses' && <ByBonusTab comparison={comparison} currency={currency} />}

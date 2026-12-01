@@ -6,7 +6,6 @@ import { useApi } from '../../components/api-provider'
 import { ApprovalBar } from '../../components/approval-bar'
 import { Button } from '../../components/button'
 import { Select } from '../../components/form-field'
-import { Icon } from '../../components/icon'
 import { useToast } from '../../components/toast'
 import { newIdempotencyKey } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
@@ -15,9 +14,10 @@ import { errorMessage } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { FormDialog, REASON_MAX_LENGTH, TextAreaField } from '../admin/form-dialog'
 import { inSentence, personName } from '../cases/format'
-import { effectiveText, GATE_LABELS, PLANS_PATH, versionApi, versionPage } from './format'
+import { effectiveText, PLANS_PATH, versionApi, versionPage } from './format'
+import { gateSummary } from './gates'
 import type { DraftScope } from './rules-tab'
-import type { GateName, PeriodsView, VersionView } from './types'
+import type { PeriodsView } from './types'
 import { explainedError, NOTE, useCalendarPeriods, type RefusalNames } from './ui'
 
 const COMPLIANCE = 'Compliance officer'
@@ -132,21 +132,6 @@ function ScheduleDialog({ scope, names, onClose }: { readonly scope: DraftScope;
   )
 }
 
-/** The checklist of D-B3-04 gates. */
-function Gates({ gates }: { readonly gates: VersionView['gates'] }) {
-  return (
-    <ul aria-label="Checks before submission and scheduling" className="flex flex-wrap items-center gap-x-space-md gap-y-1">
-      {(Object.keys(GATE_LABELS) as GateName[]).map((gate) => (
-        <li key={gate} className="flex items-center gap-1">
-          <Icon name={gates[gate] ? 'check_circle' : 'cancel'} size={16} className={gates[gate] ? 'text-tertiary' : 'text-error'} />
-          <span className={gates[gate] ? 'text-on-surface' : 'text-secondary'}>{GATE_LABELS[gate]}</span>
-          <span className="sr-only">{gates[gate] ? '(met)' : '(not met)'}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 export interface GovernanceProps {
   readonly scope: DraftScope
   readonly names: RefusalNames
@@ -155,10 +140,12 @@ export interface GovernanceProps {
   readonly onRefused: (error: unknown) => void
   /** SC-44: why scheduling would be refused now (open governance items); shown, the server still decides. */
   readonly scheduleNote?: string
+  /** The bar's one-line check summary when the page counts its own list (the change workflow's); else the version's gates. */
+  readonly checks?: string
 }
 
-/** sc_04 sticky governance bar: who acted, the gate checklist, and the next lifecycle action the user may take. */
-export function GovernanceBar({ scope, names, markets, onRefused, scheduleNote }: GovernanceProps) {
+/** sc_04 sticky governance bar: who acted, the gate summary (the list is on the page), and the next lifecycle action the user may take. */
+export function GovernanceBar({ scope, names, markets, onRefused, scheduleNote, checks }: GovernanceProps) {
   const api = useApi()
   const router = useRouter()
   const toast = useToast()
@@ -230,7 +217,7 @@ export function GovernanceBar({ scope, names, markets, onRefused, scheduleNote }
   }
   return (
     <>
-      <ApprovalBar preparedBy={preparedBy} preparedAt={preparedAt} blockedReason={blockedReason} approvers={<Gates gates={version.gates} />} actions={actions} />
+      <ApprovalBar preparedBy={preparedBy} preparedAt={preparedAt} blockedReason={blockedReason} summary={checks ?? gateSummary(version)} actions={actions} />
       {(dialog === 'approve' || dialog === 'reject') && <DecisionDialog scope={scope} decision={dialog} onClose={() => setDialog(null)} />}
       {dialog === 'schedule' && <ScheduleDialog scope={scope} names={names} onClose={() => setDialog(null)} />}
     </>
