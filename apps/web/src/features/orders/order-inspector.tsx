@@ -10,7 +10,7 @@ import { LoadingState } from '../../components/states'
 import { formatDateTime } from '../../lib/format'
 import { MARKETS_PATH, type Market } from '../../lib/markets'
 import { useSession } from '../../lib/session'
-import { useResource } from '../../lib/use-resource'
+import { useResource, type Resource } from '../../lib/use-resource'
 import { LoadFailure } from '../admin/page-states'
 import { CONNECTORS_PATH, type Connector } from '../integrations/types'
 import { ITEM_CLASS_LABELS, ATTRIBUTION_LABELS, EVENT_LABELS, HANDLING_LABELS, LATE_STATE_LABELS, moneyText, PURPOSE_LABELS, sourceText, volumesText } from './format'
@@ -146,37 +146,40 @@ function Inspector({ order, minorUnit }: { readonly order: OrderDetail; readonly
   )
 }
 
-/** sc_31 order inspector (GET /v1/orders/:id): the order as fixed at ingestion, its events and late items. */
-export function OrderInspector({ orderId }: { readonly orderId: string }) {
-  const order = useResource<OrderDetail>(`/v1/orders/${orderId}`)
+/** GET /v1/orders/:id of the selected order; nothing while none is selected. */
+export function useOrder(orderId: string | null): Resource<OrderDetail> {
+  return useResource<OrderDetail>(orderId === null ? null : `/v1/orders/${orderId}`)
+}
+
+/** sc_31 order inspector body (the order as fixed at ingestion, its events and late items), for the panel, the drawer and the order's own page. */
+export function OrderBody({ order }: { readonly order: Resource<OrderDetail> }) {
   const minorUnits = useMinorUnits()
-  const connectorNames = useConnectorNames()
   return (
-    <section className="bg-surface-container-lowest rounded-lg shadow-sm flex flex-col gap-space-md p-space-md" aria-labelledby="inspector-title" data-testid="inspector">
-      <div className="flex items-center justify-between gap-space-sm">
-        <div className="flex items-center gap-space-xs min-w-0">
-          <Icon name="manage_search" size={20} className="text-primary" />
-          <div className="min-w-0">
-            <h2 id="inspector-title" className="font-section-heading text-section-heading text-on-surface font-bold">Order inspector</h2>
-            {order.data !== null && <div className={`${MONO} text-primary font-bold break-all`}>{order.data.source_order_id} · {sourceText(order.data.source_system, connectorNames)}</div>}
-          </div>
-        </div>
-        <StatusBadge state="committed" label="Fixed fact" />
-      </div>
+    <div className="flex flex-col gap-space-md" data-testid="inspector">
       {order.error !== null && <LoadFailure error={order.error} onRetry={order.reload} section />}
-      {order.data === null && order.error === null && <LoadingState label="Loading the order" />}
-      {order.data !== null && <Inspector order={order.data} minorUnit={minorUnits.get(order.data.market.id)} />}
-    </section>
+      {order.data === null && order.error === null && <LoadingState label="Loading the order" plain />}
+      {order.data !== null && (
+        <>
+          <div><StatusBadge state="committed" label="Fixed fact" /></div>
+          <Inspector order={order.data} minorUnit={minorUnits.get(order.data.market.id)} />
+        </>
+      )}
+    </div>
   )
 }
 
 /** /orders/[id]: one order on its own page (links from the late queue and the participant record). */
 export function OrderPage({ orderId }: { readonly orderId: string }) {
+  const order = useOrder(orderId)
+  const connectorNames = useConnectorNames()
+  const title = order.data?.source_order_id ?? 'Order'
+  const where = order.data === null ? '' : `${sourceText(order.data.source_system, connectorNames)} · ${order.data.market.code}. `
   return (
     <>
-      <PageHeader title="Order" breadcrumbs={[{ label: 'Orders', href: '/orders' }, { label: 'Order' }]} summary="Orders are fixed facts: corrections arrive as refunds, returns or chargebacks." />
-      <div className="max-w-3xl w-full">
-        <OrderInspector orderId={orderId} />
+      <PageHeader title={title} breadcrumbs={[{ label: 'Orders', href: '/orders' }, { label: title }]}
+        summary={`${where}Orders are fixed facts: corrections arrive as refunds, returns or chargebacks.`} />
+      <div className="max-w-3xl w-full bg-surface-container-lowest rounded-lg shadow-sm p-space-md">
+        <OrderBody order={order} />
       </div>
     </>
   )
