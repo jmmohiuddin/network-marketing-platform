@@ -224,6 +224,9 @@ export function FigureRows({ snapshotId }: { readonly snapshotId: string }) {
               empty={{ title: 'No rows in this set.' }}
               pagination={{ hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${integer(rows.length)} shown of ${integer(rowsMeta.row_count ?? rows.length)}` }}
               density="compact"
+              // An audit grid of 9-10 columns and 50 rows: cards would be nine lines each. It stays a grid, in a labelled scroll region.
+              stackOnPhone={false}
+              stickyFirstColumn
             />
           </div>
         </TabPanel>
