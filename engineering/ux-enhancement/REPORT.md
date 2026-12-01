@@ -105,7 +105,7 @@ Every page of the app was changed; highlights per area (details in `audit/*.md` 
 | Icon font | 4.0 MB | about 214 KB |
 | Web unit tests (apps/web) | 904 pass, 8 fail (912) | **1,083 pass, 4 fail (1,087)** |
 
-Tests: 171 tests added across the areas, none deleted or skipped; four date-dependent tests were repaired in the test
+Tests: about 175 net tests added (912 to 1,087 in apps/web), none deleted or skipped; four date-dependent tests were repaired in the test
 fixtures only. `tsc -p apps/web` is clean. Keyboard passes (focus order, Escape, focus return, menus, drawers,
 decision dialog, MFA) were run in a real browser by each area: 12 + 28 + 34 checks in areas C, B and A, plus the D and E
 flow runs listed in the commits.
