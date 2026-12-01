@@ -48,10 +48,26 @@ describe('SnapshotReport', () => {
     expect(screen.getByText('62.50 %')).toBeTruthy()
     expect(screen.getByText(/^Indicator figures computed from loaded historical data/)).toBeTruthy()
     expect(screen.getByText('2 of 40 orders have an unknown purpose')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open the rows behind this figure' }).getAttribute('href'))
+    expect(screen.getByRole('link', { name: 'Rows behind Customer share of net sales' }).getAttribute('href'))
       .toBe('/compliance/snapshots/s1/rows?figure=R1.2025-01.customer_share_pct')
     await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2))
     expect(callsOf(fetchMock)).toHaveLength(2)
+  })
+
+  it('says what the figures of a period share once, in a disclosure, instead of on every card', async () => {
+    search.value = 'report=R5'
+    renderWithProviders(withSession(<SnapshotReport snapshotId="s1" />, ['compliance.read']), fetchRoutes(['GET', /snapshots\/s1$/, () => json(200, { data: SNAPSHOT, meta: { notice: NOTICE } })]))
+    const shared = (await screen.findByText('How these figures are computed')).closest('details')!
+    expect(within(shared).getByText('Method version')).toBeTruthy()
+    expect(within(shared).getByText('Population')).toBeTruthy()
+    // The cards keep only what differs: their own method text.
+    const cards = screen.getAllByRole('article')
+    expect(cards.length).toBeGreaterThan(1)
+    for (const card of cards) {
+      expect(within(card).queryByText('Method version')).toBeNull()
+      expect(within(card).queryByText('Population')).toBeNull()
+    }
+    expect(cards.some((card) => within(card).queryByText('Method') !== null)).toBe(true)
   })
 
   it('states the whole R5 population, the partial year and indicators not computed', async () => {
@@ -104,7 +120,7 @@ describe('SnapshotReport', () => {
     search.value = ''
     const user = userEvent.setup()
     showThreeMonths()
-    expect(await screen.findByRole('heading', { level: 1, name: 'Snapshot · Germany (DE) · 2025-01 to 2025-12' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Germany (DE) · 2025-01 to 2025-12' })).toBeTruthy()
     const chart = screen.getByRole('figure', { name: 'Customer share of net sales by period' })
     expect(within(chart).getByText('Lowest 58.00 % (2025-02), highest 62.50 % (2025-01), latest 60.00 % (2025-03).')).toBeTruthy()
     expect(within(chart).getByRole('group', { name: 'Customer share of net sales, by period' })).toBeTruthy()

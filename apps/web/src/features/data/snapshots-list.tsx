@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { useState } from 'react'
 import { Button, LinkButton } from '../../components/button'
 import { PageHeader } from '../../components/page-header'
@@ -26,14 +25,23 @@ const MONO = 'font-data-mono-sm text-data-mono-sm'
 
 /** sc_46 l.341 recorded snapshots table; also the overview's recent snapshots. */
 export const SNAPSHOT_COLUMNS: readonly DataTableColumn<Snapshot>[] = [
-  { key: 'period', header: 'Period', cell: (snapshot) => <Link href={`/compliance/snapshots/${snapshot.id}`} className={`${MONO} font-semibold text-primary hover:underline`}>{periodRange(snapshot.period_from, snapshot.period_to)}</Link> },
+  {
+    // The whole row opens the snapshot. What it was computed from (mapping, method, reports) is one quiet line under the
+    // period: the same on most rows, so the rows that differ stand out.
+    key: 'period', header: 'Period', cell: (snapshot) => (
+      <span className="flex flex-col">
+        <span className={MONO}>{periodRange(snapshot.period_from, snapshot.period_to)}</span>
+        <span className="font-caption text-caption font-normal text-secondary">Mapping {versions(snapshot)} · method {snapshot.method_version} · {snapshot.reports.join(', ')}</span>
+      </span>
+    ),
+  },
   { key: 'market', header: 'Market', cell: (snapshot) => marketName(snapshot.market) },
   { key: 'state', header: 'State', cell: (snapshot) => <StatusBadge state={snapshot.state} /> },
-  { key: 'reports', header: 'Reports', cell: (snapshot) => <span className={MONO}>{snapshot.reports.join(', ')}</span> },
-  { key: 'mapping', header: 'Mapping versions', cell: (snapshot) => <span className={MONO}>{versions(snapshot)}</span> },
-  { key: 'method', header: 'Method version', cell: (snapshot) => <span className={MONO}>{snapshot.method_version}</span> },
-  { key: 'created', header: 'Created', cell: (snapshot) => <span className={`${MONO} text-secondary`}>{dateTime(snapshot.created_at)}</span> },
+  { key: 'created', header: 'Created', cell: (snapshot) => <span className="text-secondary">{dateTime(snapshot.created_at)}</span> },
 ]
+
+/** The snapshot a row opens. */
+export const snapshotHref = (snapshot: Pick<Snapshot, 'id'>) => `/compliance/snapshots/${snapshot.id}`
 
 export const computing = (snapshots: readonly Snapshot[]) => snapshots.some((snapshot) => snapshot.state === 'computing')
 
@@ -50,14 +58,13 @@ export function SnapshotsList() {
   const nextCursor = (meta as PageMeta).next_cursor ?? null
   const create = !readOnly && can('snapshot.create') ? <Button variant="primary" icon="add_task" onClick={() => setCreating(true)} data-testid="primary-action">Create snapshot</Button> : undefined
   const mappings = can('mapping.edit') || can('mapping.approve') ? <LinkButton href="/compliance/mappings" icon="route">Import mappings</LinkButton> : undefined
-  const overview = <LinkButton href="/compliance" icon="verified_user">Overview</LinkButton>
   return (
     <>
       <PageHeader
         title="Compliance snapshots"
         breadcrumbs={[{ label: 'Compliance', href: '/compliance' }, { label: 'Snapshots' }]}
         summary="Snapshots of the indicator reports R1 to R5, computed from loaded imports. A snapshot never changes; when its inputs change it is marked Outdated."
-        actions={<>{overview}{mappings}{create}</>}
+        actions={<>{mappings}{create}</>}
       />
       <TableSection first title="Recorded snapshots" summary="Every snapshot with its market, months, inputs and method; newest first.">
         <DataTable
@@ -66,10 +73,11 @@ export function SnapshotsList() {
           columns={SNAPSHOT_COLUMNS}
           rows={rows}
           rowKey={(snapshot) => snapshot.id}
+          rowHref={snapshotHref}
           loading={loading}
           error={error === null ? null : { message: errorMessage(error), onRetry: reload }}
-          empty={{ title: 'No snapshots yet. Once the imports of a market are loaded, create a snapshot for a range of months.' }}
-          pagination={{ hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${rows.length} shown` }}
+          empty={{ title: 'No snapshots yet.', icon: 'fact_check', description: 'Once the imports of a market are loaded, create a snapshot for a range of months.', action: create }}
+          pagination={nextCursor === null && !pages.hasPrevious ? undefined : { hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor), rangeText: `${rows.length} shown` }}
         />
       </TableSection>
       {!readOnly && can('snapshot.create') && <CreateSnapshotDialog open={creating} onClose={() => setCreating(false)} />}

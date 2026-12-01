@@ -183,8 +183,9 @@ export function FigureRows({ snapshotId }: { readonly snapshotId: string }) {
     toast({ message: 'Rows exported. The export is recorded in the audit log.', tone: 'success' })
   }
 
-  const title = `${parsed.report} ${REPORT_NAMES[parsed.report]} · ${figureLabel(parsed.key)} · ${parsed.period}`
   const label = figureLabel(parsed.key)
+  // The figure and its month; the report is in the breadcrumb and the summary.
+  const title = `${label} · ${parsed.period}`
   return (
     <>
       <PageHeader

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { KpiCard } from '../../components/kpi-card'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { ErrorState } from '../../components/states'
 import { countLabel } from '../../lib/format'
 import { errorMessage } from '../../lib/messages'
@@ -34,30 +34,32 @@ export function ComplianceKpis() {
   const open = data?.open_cases ?? []
   const total = open.reduce((sum, row) => sum + row.count, 0)
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md" data-testid="compliance-kpis">
-      <KpiCard
-        label="Guardrail warnings" icon="policy" value={data === null ? null : String(data.guardrail_warnings)}
-        detail={data === null ? 'Loading' : (
-          <>
-            {definition('guardrail_warnings')}
-            {can('guardrail.read') && <> <Link className="text-primary font-semibold hover:underline" href="/compliance/guardrails">Open guardrails</Link></>}
-          </>
-        )}
-      />
-      <KpiCard
-        label="Open cases" icon="folder_open" value={data === null ? null : String(total)}
-        detail={data === null ? 'Loading' : (
-          <>
-            {open.length > 0 && (
-              <ul aria-label="Open cases by type" className="flex flex-col">
-                {open.map((row) => <li key={row.type}>{caseTypeLabel(row.type)}: {row.count}</li>)}
-              </ul>
-            )}
-            <span className="block">{countLabel(data.overdue_cases, 'overdue case')}. {definition('overdue_cases')}</span>
-            <span className="block">{definition('open_cases')}</span>
-          </>
-        )}
-      />
+    <div className="flex flex-col gap-space-xs" data-testid="compliance-kpis">
+      <KpiStrip>
+        <KpiStat
+          label="Guardrail warnings" value={data === null ? null : String(data.guardrail_warnings)}
+          detail={data === null ? 'Loading' : (can('guardrail.read') ? <Link className="inline-flex items-center min-h-6 text-primary font-semibold hover:underline" href="/compliance/guardrails">Open guardrails</Link> : undefined)}
+        />
+        <KpiStat
+          label="Open cases" value={data === null ? null : String(total)}
+          detail={data === null ? 'Loading' : (
+            <>
+              {open.length > 0 && (
+                <ul aria-label="Open cases by type" className="flex flex-col">
+                  {open.map((row) => <li key={row.type}>{caseTypeLabel(row.type)}: {row.count}</li>)}
+                </ul>
+              )}
+              <span className="block">{countLabel(data.overdue_cases, 'overdue case')}.</span>
+            </>
+          )}
+        />
+      </KpiStrip>
+      <details className="font-body-sm text-body-sm text-secondary">
+        <summary className="cursor-pointer min-h-6 inline-flex items-center rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">What these counts mean</summary>
+        <ul className="mt-space-xxs flex flex-col gap-space-xxs">
+          {(['guardrail_warnings', 'open_cases', 'overdue_cases'] as const).map((key) => definition(key) === undefined ? null : <li key={key}>{definition(key)}</li>)}
+        </ul>
+      </details>
     </div>
   )
 }

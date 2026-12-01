@@ -3,7 +3,6 @@
 import { countLabel } from '../../lib/format'
 import Link from 'next/link'
 import { useState } from 'react'
-import { Banner } from '../../components/banner'
 import { Button, LinkButton } from '../../components/button'
 import { PageHeader } from '../../components/page-header'
 import { EmptyState, ErrorState, LoadingState, NotAvailable } from '../../components/states'
@@ -12,23 +11,25 @@ import { errorMessage, isNotAvailable } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { useResource } from '../../lib/use-resource'
 import { marketName } from '../../lib/markets'
-import { MeterBar, Sparkline } from '../../components/charts'
 import { DataTable } from '../../components/data-table'
 import { Icon } from '../../components/icon'
 import { ComplianceKpis } from './compliance-kpis'
 import { CreateSnapshotDialog, type SnapshotRequest } from './create-snapshot-dialog'
-import { changeLabel, dateTime, figureAmount, figureLabel, figureUnit, figureValue, HEADLINE_KEYS, integer, periodRange, REPORT_NAMES, SNAPSHOTS_PATH } from './format'
+import { changeLabel, dateTime, figureAmount, figureLabel, figureUnit, HEADLINE_KEYS, integer, periodRange, REPORT_NAMES, SNAPSHOTS_PATH } from './format'
 import { TrendChart } from './period-views'
 import { qualityWarnings, rowsHref } from './snapshot-report'
-import { computing, SNAPSHOT_COLUMNS } from './snapshots-list'
-import { FactRow, FactRows, LIST, Panel, SECTION_HEADING, TableSection } from './ui'
-import type { Figure, PeriodResult, ReportCode, Snapshot, SnapshotDetail } from './types'
+import { computing, SNAPSHOT_COLUMNS, snapshotHref } from './snapshots-list'
+import { Disclosure } from '../../components/disclosure'
+import { AttentionRow, FactRow, FactRows, LIST, NOTE, Panel, SECTION_HEADING, TableSection, type AttentionItem } from './ui'
+import type { Figure, MappingVersion, PeriodResult, ReportCode, Snapshot, SnapshotDetail } from './types'
 
 // shortcut: the overview reads the newest 200 snapshots; a market whose last usable snapshot is older is listed
 // only in the snapshot list. Page through when a tenant keeps more.
 const RECENT_LIMIT = 200
 /** Rows of the recent snapshots table; the snapshot list has the rest. */
 const RECENT_ROWS = 10
+/** One API page of mapping versions: the drafts waiting for approval are among the newest. */
+const DRAFTS_LIMIT = 200
 
 const usable = (snapshot: Snapshot) => snapshot.state === 'ready' || snapshot.state === 'outdated'
 
@@ -50,7 +51,7 @@ function headlineOf(results: readonly PeriodResult[], report: ReportCode) {
   }
 }
 
-/** SC-46 change since the previous period (under the value, as sc_46 l.92) and the decorative sparkline. */
+/** SC-46 change since the previous period (under the value, as sc_46 l.92); the sparkline, numerator and share bar are in the full report. */
 function HeadlineTrend({ results, figure }: { readonly results: readonly PeriodResult[]; readonly figure: Figure }) {
   if (figure.value === null) return null
   const series = results
@@ -63,17 +64,14 @@ function HeadlineTrend({ results, figure }: { readonly results: readonly PeriodR
   const previous = series.at(-2)
   if (previous === undefined) return null
   return (
-    <>
-      <p className="mt-0.5 flex flex-wrap items-baseline gap-x-space-xs">
-        <span className="font-data-mono-sm text-data-mono-sm text-on-surface font-semibold">{changeLabel(figure.unit, figure.value, previous.value)}</span>{' '}
-        <span className="font-caption text-caption text-secondary">since {previous.period}</span>
-      </p>
-      <div className="mt-space-xs"><Sparkline values={series.map((point) => point.value)} /></div>
-    </>
+    <p className="mt-0.5 flex flex-wrap items-baseline gap-x-space-xs">
+      <span className="font-data-mono-sm text-data-mono-sm text-on-surface font-semibold">{changeLabel(figure.unit, figure.value, previous.value)}</span>{' '}
+      <span className="font-caption text-caption text-secondary">since {previous.period}</span>
+    </p>
   )
 }
 
-/** sc_46 l.77 headline card: report, figure, value, change; the components strip with a share bar for percentages. */
+/** sc_46 l.77 headline card: report, figure, value, change, and the link to the rows behind it. */
 function HeadlineCard({ snapshotId, results, figure, context, first }: {
   readonly snapshotId: string
   readonly results: readonly PeriodResult[]
@@ -82,10 +80,8 @@ function HeadlineCard({ snapshotId, results, figure, context, first }: {
   readonly first: boolean
 }) {
   const label = figureLabel(figure.key)
-  // Bar position only; the exact value is the text above it.
-  const share = figure.unit === 'percent' && figure.value !== null ? Number(figure.value) : null
   return (
-    <article aria-label={`${context}: ${label}`} data-testid={first ? 'card' : undefined} className="bg-surface-container-lowest rounded p-space-md shadow-sm flex flex-col justify-between gap-space-md">
+    <article aria-label={`${context}: ${label}`} data-testid={first ? 'card' : undefined} className="bg-surface-container-lowest rounded p-space-md shadow-sm flex flex-col justify-between gap-space-sm">
       <div className="flex flex-col">
         <span className="font-caption text-caption text-secondary uppercase font-semibold tracking-wider mb-space-xs">{context}</span>
         <h3 className="font-section-heading text-section-heading text-on-surface font-medium">{label}</h3>
@@ -96,20 +92,10 @@ function HeadlineCard({ snapshotId, results, figure, context, first }: {
         </p>
         <HeadlineTrend results={results} figure={figure} />
       </div>
-      <div className="flex flex-col gap-space-sm">
-        {(figure.numerator !== null || share !== null) && (
-          <div className="bg-surface-container-low rounded p-2 flex flex-col gap-1 font-caption text-caption text-secondary">
-            {figure.numerator !== null && figure.denominator !== null && (
-              <div className="flex justify-between gap-space-xs"><span>Numerator / denominator</span><span className="font-data-mono-sm font-semibold text-on-surface">{integer(figure.numerator)} / {integer(figure.denominator)}</span></div>
-            )}
-            {share !== null && <MeterBar percent={share} label={`${label} ${figureValue(figure)}`} />}
-          </div>
-        )}
-        <Link href={rowsHref(snapshotId, figure.id)} className="text-primary font-body-sm text-body-sm font-semibold hover:underline inline-flex items-center gap-0.5">
-          Open the rows behind this figure
-          <Icon name="arrow_forward" size={14} />
-        </Link>
-      </div>
+      <Link href={rowsHref(snapshotId, figure.id)} aria-label={`Rows behind ${label}`} className="text-primary font-body-sm text-body-sm font-semibold hover:underline inline-flex items-center gap-0.5 min-h-6 max-sm:min-h-11">
+        Rows behind this figure
+        <Icon name="arrow_forward" size={14} />
+      </Link>
     </article>
   )
 }
@@ -151,14 +137,12 @@ function omittedOf(snapshot: SnapshotDetail): readonly string[] {
 
 interface MarketOverviewProps {
   readonly snapshotId: string
-  /** Present when the user may create snapshots: opens Create snapshot for this market and range. */
-  readonly onRecreate?: (request: Partial<SnapshotRequest>) => void
   /** The first market's first card carries the visual-harness test id. */
   readonly first: boolean
 }
 
-/** One market: its latest usable snapshot's headline figures, data coverage, warnings and what to do about them. */
-function MarketOverview({ snapshotId, onRecreate, first }: MarketOverviewProps) {
+/** One market: its latest usable snapshot's headline figures, data coverage and notes. What needs action is in the page's attention row. */
+function MarketOverview({ snapshotId, first }: MarketOverviewProps) {
   const { can } = useSession()
   const { data: snapshot, meta, error, reload } = useResource<SnapshotDetail>(`/v1/compliance/snapshots/${snapshotId}`)
   if (error !== null) return <ErrorState message={errorMessage(error)} onRetry={reload} section />
@@ -166,48 +150,45 @@ function MarketOverview({ snapshotId, onRecreate, first }: MarketOverviewProps) 
   const title = `${marketName(snapshot.market)} · ${periodRange(snapshot.period_from, snapshot.period_to)}`
   const warnings = qualityWarnings(snapshot.input_data_quality)
   const omitted = omittedOf(snapshot)
+  const notes = warnings.length + omitted.length
   const versions = snapshot.input_mapping_versions.map((version) => `v${version}`).join(', ') || '—'
   // SC-46 chart: the first monthly report's headline by month (R1 retail-customer share when computed).
   const monthly = [...snapshot.results].filter((result) => result.period_kind === 'month').sort((a, b) => a.period.localeCompare(b.period))
   const trendReport = snapshot.reports.find((report) => monthly.some((result) => result.report === report))
   const trend = trendReport === undefined ? null : <TrendChart results={monthly.filter((result) => result.report === trendReport)} figureKey={HEADLINE_KEYS[trendReport]} />
-  const recreate = onRecreate === undefined ? undefined : (
-    <Button onClick={() => onRecreate({ market: snapshot.market.code, period_from: snapshot.period_from, period_to: snapshot.period_to })}>
-      Create a new snapshot
-    </Button>
-  )
   return (
     <section className="flex flex-col gap-space-md" aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-space-sm">
         <h2 className={`${SECTION_HEADING} flex flex-wrap items-center gap-space-xs`}>{title} {snapshot.state === 'outdated' && <StatusBadge state="outdated" label="Outdated: figures unchanged, inputs changed since" />}</h2>
-        <Link href={`/compliance/snapshots/${snapshot.id}`} className="text-primary font-body-sm text-body-sm font-medium hover:underline inline-flex items-center gap-0.5">
+        <Link href={`/compliance/snapshots/${snapshot.id}`} className="text-primary font-body-sm text-body-sm font-medium hover:underline inline-flex items-center gap-0.5 min-h-6 max-sm:min-h-11">
           Open the full report <Icon name="arrow_forward" size={14} />
         </Link>
       </div>
-      {typeof meta.notice === 'string' && <Banner tone="info">{meta.notice}</Banner>}
-      {snapshot.state === 'outdated' && (
-        <Banner tone="warning" title="Outdated snapshot" action={recreate}>
-          An import or mapping of this market changed after the snapshot was computed. Its figures still describe the data it was computed from.
-        </Banner>
-      )}
-      {warnings.length > 0 && (
-        <Banner tone="warning" title="Data-quality warnings">
-          <ul className={LIST}>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-        </Banner>
-      )}
-      {omitted.length > 0 && (
-        <Banner
-          tone="warning"
-          title="Indicators not computed"
-          action={can('settings.manage') ? <LinkButton href="/settings" icon="tune">Open thresholds in settings</LinkButton> : undefined}
-        >
-          <ul className={LIST}>{omitted.map((line) => <li key={line}>{line}</li>)}</ul>
-          {!can('settings.manage') && <p>Thresholds are tenant settings with no default; a tenant admin sets them.</p>}
-        </Banner>
-      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-space-md">
         {snapshot.reports.map((report, index) => <Headline key={report} snapshot={snapshot} report={report} first={first && index === 0} />)}
       </div>
+      {typeof meta.notice === 'string' && <p className={NOTE}>{meta.notice}</p>}
+      {notes > 0 && (
+        <Disclosure summary="Data notes" meta={String(notes)}>
+          <div className="flex flex-col gap-space-sm">
+            {warnings.length > 0 && (
+              <div>
+                <h3 className="font-body-md text-body-md font-semibold text-on-surface">Data-quality warnings</h3>
+                <ul className={`${LIST} ${NOTE}`}>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+              </div>
+            )}
+            {omitted.length > 0 && (
+              <div>
+                <h3 className="font-body-md text-body-md font-semibold text-on-surface">Indicators not computed</h3>
+                <ul className={`${LIST} ${NOTE}`}>{omitted.map((line) => <li key={line}>{line}</li>)}</ul>
+                {can('settings.manage')
+                  ? <div className="mt-space-xs"><LinkButton href="/settings" icon="tune">Open thresholds in settings</LinkButton></div>
+                  : <p className={`${NOTE} mt-space-xs`}>Thresholds are tenant settings with no default; a tenant admin sets them.</p>}
+              </div>
+            )}
+          </div>
+        </Disclosure>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
         {trend !== null && <div className="lg:col-span-8">{trend}</div>}
         <Panel title={`Data coverage: ${snapshot.market.code}`} icon="fact_check" className={trend === null ? 'lg:col-span-12' : 'lg:col-span-4'}>
@@ -217,7 +198,6 @@ function MarketOverview({ snapshotId, onRecreate, first }: MarketOverviewProps) 
             <FactRow icon="route" label="Mapping versions" value={versions} />
             <FactRow icon="menu_book" label="Method version" value={snapshot.method_version} />
             <FactRow icon="schedule" label="Computed" detail={dateTime(snapshot.created_at)} />
-            <FactRow icon="rule" label="Data-quality warnings" value={integer(warnings.length)} />
           </FactRows>
         </Panel>
       </div>
@@ -225,73 +205,74 @@ function MarketOverview({ snapshotId, onRecreate, first }: MarketOverviewProps) 
   )
 }
 
-/** Data status panel: snapshots still computing, and markets whose newest snapshot failed. */
-function DataStatus({ snapshots }: { readonly snapshots: readonly Snapshot[] }) {
-  const running = snapshots.filter((snapshot) => snapshot.state === 'computing').length
-  const newest = snapshots.filter((snapshot, index) => !snapshots.slice(0, index).some((earlier) => earlier.market_id === snapshot.market_id))
-  const failed = newest.filter((snapshot) => snapshot.state === 'failed')
-  return (
-    <Panel title="Data status" icon="sync">
-      <ul className={`${LIST} font-body-sm text-body-sm text-on-surface`}>
-        <li>{running === 0 ? 'No snapshot is being computed.' : `${countLabel(running, 'snapshot')} ${running === 1 ? 'is' : 'are'} being computed. This page updates every few seconds.`}</li>
-        {failed.map((snapshot) => (
-          <li key={snapshot.id}>
-            The newest snapshot of {marketName(snapshot.market)} ({periodRange(snapshot.period_from, snapshot.period_to)}) failed: {snapshot.failure_reason ?? 'no reason was recorded'}.
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  )
-}
+/** Per market, the newest snapshot (any state): the one a failure is about. */
+const newestPerMarket = (snapshots: readonly Snapshot[]) =>
+  snapshots.filter((snapshot, index) => !snapshots.slice(0, index).some((earlier) => earlier.market_id === snapshot.market_id))
 
-/** SC-46 Compliance overview, the MVP-A landing: the latest R1-R5 headline figures per market, coverage, warnings. */
+/** SC-46 Compliance overview, the MVP-A landing: what needs the compliance team first, then the latest R1-R5 headline figures per market. */
 export function ComplianceOverview() {
-  const { can, readOnly } = useSession()
+  const { me, can, readOnly } = useSession()
   const { data, error, loading, reload } = useResource<Snapshot[]>('/v1/compliance/snapshots', { limit: RECENT_LIMIT }, computing)
+  // Mapping drafts the person may approve (a draft they saved themselves needs someone else). Read only with mapping.approve.
+  const drafts = useResource<MappingVersion[]>(can('mapping.approve') ? '/v1/import-mappings' : null, { limit: DRAFTS_LIMIT, kind: 'overlay' })
   // The dialog mounts per opening, so a "Create a new snapshot" for a market starts filled in.
   const [creating, setCreating] = useState<Partial<SnapshotRequest> | null>(null)
   if (error !== null && isNotAvailable(error)) return <NotAvailable />
 
   const mayCreate = !readOnly && can('snapshot.create')
-  const imports = can('import.manage') ? <LinkButton href="/imports" icon="database">Open imports</LinkButton> : undefined
   const snapshots = data ?? []
   const latest = latestPerMarket(snapshots)
   const recent = snapshots.slice(0, RECENT_ROWS)
+  const running = snapshots.filter((snapshot) => snapshot.state === 'computing').length
+  const awaiting = (drafts.data ?? []).filter((version) => version.state === 'draft' && version.created_by !== me.user.id)
+  const items: AttentionItem[] = [
+    ...(awaiting.length === 0 ? [] : [{
+      key: 'mappings', text: `${countLabel(awaiting.length, 'mapping version')} ${awaiting.length === 1 ? 'awaits' : 'await'} approval`,
+      action: <Link className="text-primary font-semibold hover:underline inline-flex items-center min-h-6 max-sm:min-h-11" href={`/compliance/mappings?version=${awaiting[0]!.id}`}>{awaiting.length === 1 ? `Review version ${awaiting[0]!.version}` : 'Review the newest'}</Link>,
+    }]),
+    ...latest.filter((snapshot) => snapshot.state === 'outdated').map((snapshot) => ({
+      key: `outdated-${snapshot.id}`, text: `Snapshot ${snapshot.market.code} ${periodRange(snapshot.period_from, snapshot.period_to)} is outdated: an import or mapping changed after it was computed.`,
+      action: mayCreate ? <Button size="sm" onClick={() => setCreating({ market: snapshot.market.code, period_from: snapshot.period_from, period_to: snapshot.period_to })}>Create a new snapshot</Button> : undefined,
+    })),
+    ...newestPerMarket(snapshots).filter((snapshot) => snapshot.state === 'failed').map((snapshot) => ({
+      key: `failed-${snapshot.id}`, text: `The newest snapshot of ${marketName(snapshot.market)} (${periodRange(snapshot.period_from, snapshot.period_to)}) failed: ${snapshot.failure_reason ?? 'no reason was recorded'}.`,
+    })),
+  ]
+  const approver = can('mapping.approve') ? <Link className="text-primary font-semibold hover:underline inline-flex items-center min-h-6" href="/compliance/mappings">Review mappings awaiting approval</Link> : null
   return (
     <>
       <PageHeader
         title="Compliance overview"
-        summary="The latest indicator figures of each market, from its newest snapshot. Figures describe past periods only."
+        summary="The latest indicator figures of each market, from its newest snapshot. They describe past periods only."
         actions={<>
           <LinkButton href={SNAPSHOTS_PATH} icon="description">Open reports</LinkButton>
-          {imports}
           {mayCreate && <Button variant="primary" icon="add_circle" onClick={() => setCreating({})} data-testid="primary-action">Create snapshot</Button>}
         </>}
       />
+      <AttentionRow items={items} />
+      {running > 0 && <p className={NOTE} role="status">{countLabel(running, 'snapshot')} {running === 1 ? 'is' : 'are'} being computed. This page updates every few seconds.</p>}
       {can('compliance.read') && <ComplianceKpis />}
       {error !== null && <ErrorState message={errorMessage(error)} onRetry={reload} section />}
       {loading && <LoadingState label="Loading the latest snapshots" />}
       {data !== null && snapshots.length === 0 && (
         <EmptyState
-          title="No snapshot yet. Upload an export to begin; once its imports are loaded, create a snapshot."
-          action={imports}
-        />
+          title="No compliance snapshot yet" icon="fact_check"
+          action={can('import.manage') ? <LinkButton href="/imports/new" variant="primary" icon="cloud_upload">Upload export</LinkButton> : approver}
+        >
+          <p>A snapshot needs a loaded import for a market: 1 upload the exports, 2 map and approve the codes, 3 load the batch, 4 create the snapshot.</p>
+          {!can('import.manage') && <p className="mt-space-xs">Ask an implementation consultant or tenant admin to upload the exports.{can('mapping.approve') && awaiting.length > 0 ? ' A mapping is waiting for your approval.' : ''}</p>}
+        </EmptyState>
       )}
       {data !== null && snapshots.length > 0 && latest.length === 0 && <p className="font-body-sm text-body-sm text-secondary">No snapshot has figures yet.</p>}
-      {latest.map((snapshot, index) => <MarketOverview key={snapshot.id} snapshotId={snapshot.id} first={index === 0} onRecreate={mayCreate ? setCreating : undefined} />)}
-      {data !== null && snapshots.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
-          <div className="lg:col-span-8">
-            <TableSection
-              title="Recent snapshots"
-              summary={`The newest ${countLabel(recent.length, 'snapshot')}; the snapshot list has every one.`}
-              controls={<LinkButton href={SNAPSHOTS_PATH} size="sm" icon="history_edu">All snapshots</LinkButton>}
-            >
-              <DataTable caption={`Recent snapshots, newest first: ${recent.length} shown`} columns={SNAPSHOT_COLUMNS} rows={recent} rowKey={(snapshot) => snapshot.id} empty={{ title: 'No snapshots yet.' }} bare />
-            </TableSection>
-          </div>
-          <div className="lg:col-span-4"><DataStatus snapshots={snapshots} /></div>
-        </div>
+      {latest.map((snapshot, index) => <MarketOverview key={snapshot.id} snapshotId={snapshot.id} first={index === 0} />)}
+      {data !== null && snapshots.length > 1 && (
+        <TableSection
+          title="Recent snapshots"
+          summary={`The newest ${countLabel(recent.length, 'snapshot')}; the snapshot list has every one.`}
+          controls={<LinkButton href={SNAPSHOTS_PATH} size="sm" icon="history_edu">All snapshots</LinkButton>}
+        >
+          <DataTable caption={`Recent snapshots, newest first: ${recent.length} shown`} columns={SNAPSHOT_COLUMNS} rows={recent} rowKey={(snapshot) => snapshot.id} rowHref={snapshotHref} empty={{ title: 'No snapshots yet.' }} bare />
+        </TableSection>
       )}
       {mayCreate && creating !== null && <CreateSnapshotDialog open initial={creating} onClose={() => setCreating(null)} />}
     </>
