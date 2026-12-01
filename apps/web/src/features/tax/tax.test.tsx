@@ -114,6 +114,44 @@ describe('SC-12 Tax configuration and year-end statements', () => {
     expect(screen.getByRole('button', { name: 'Generate statements' })).toBeTruthy()
   })
 
+  it('opens on the market used last, else the first live one, not the first returned (a draft market has no data)', async () => {
+    const draft = { ...MARKET, id: '00000000-0000-4000-8000-0000000000a8', code: 'XX', name: 'Draftland', state: 'implementation' }
+    const markets = () => ok([draft, MARKET])
+    navigation.search = ''
+    window.localStorage.removeItem('nmp.choice.tax.market')
+    const first = renderAs(FINANCE, <TaxPage />, routes({ 'GET /v1/markets': markets }))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/tax?market=${MARKET.id}`))
+    first.unmount()
+    // The choice made in the select is remembered, and wins over "first live" the next time.
+    navigation.search = `market=${MARKET.id}&year=2025`
+    const second = renderAs(FINANCE, <TaxPage />, routes({ 'GET /v1/markets': markets }))
+    await userEvent.selectOptions(await screen.findByLabelText('Market'), draft.id)
+    expect(window.localStorage.getItem('nmp.choice.tax.market')).toBe(draft.id)
+    second.unmount()
+    navigation.router.replace.mockReset()
+    navigation.search = ''
+    renderAs(FINANCE, <TaxPage />, routes({ 'GET /v1/markets': markets }))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/tax?market=${draft.id}`))
+    window.localStorage.removeItem('nmp.choice.tax.market')
+  })
+
+  it('keeps the payee table at full width until a payee is inspected: no empty inspector card', async () => {
+    renderAs(FINANCE, <TaxPage />, routes())
+    await screen.findByRole('table', { name: 'Payees of tax year 2025' })
+    expect(screen.queryByTestId('inspector')).toBeNull()
+    expect(screen.queryByText('Inspect a payee to see its statement and download it.')).toBeNull()
+    expect(screen.getByText(/Tax year Jan 1, 2025 to Dec 31, 2025/)).toBeTruthy()
+  })
+
+  it('opens the statement inspector as a labelled panel for a payee in the URL and closes it back to the table', async () => {
+    navigation.search = `market=${MARKET.id}&year=2025&payee=${AT_A}`
+    renderAs(FINANCE, <TaxPage />, routes({ 'GET /v1/tax/year-end-forms': () => json(200, { data: [], meta: { next_cursor: null } }) }))
+    const panel = await screen.findByRole('dialog', { name: 'Statement inspector' })
+    expect(within(panel).getByTestId('inspector')).toBeTruthy()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close panel' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/tax?market=${MARKET.id}&year=2025`)
+  })
+
   it('generates with an Idempotency-Key and says what was generated and held', async () => {
     const fetchMock = routes({ 'POST /v1/tax/year-end-forms': () => ok({ generation_id: 'g1', generated: 1, unchanged: 0, held: [{ participant_id: AT_B, external_ref: 'AT-B' }] }, 201) })
     renderAs(FINANCE, <TaxPage />, fetchMock)
