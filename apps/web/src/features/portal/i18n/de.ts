@@ -402,6 +402,7 @@ export const de: Catalogue = {
   'notifications.mark_read_of': 'Als gelesen markieren: {title}',
   'notifications.more': 'Mehr Mitteilungen anzeigen',
   'notifications.saved': 'Gespeichert',
+  'notifications.view': 'Ansicht',
   'notifications.loading_channels': 'Ihre Kanäle werden geladen',
   'notifications.email': 'E-Mail',
   'notifications.email_text': 'Ihr Posteingang hier zeigt immer jede Mitteilung. Wählen Sie, welche zusätzlich per E-Mail kommen.',

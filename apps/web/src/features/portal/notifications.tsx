@@ -27,15 +27,15 @@ const TOPICS = ['statement', 'payout', 'dispute', 'security', 'privacy', 'plan_c
 const ATTENTION_BADGES: ReadonlySet<string> = new Set(['blocked', 'held'])
 
 export function NotificationsPage() {
-  const { unread, words: { t } } = usePortal()
+  const { words: { t } } = usePortal()
   const [view, setView] = useState<View>('inbox')
   return (
     <>
       <h1 className={PAGE_TITLE}>{t('notifications.title')}</h1>
       <HiddenLabel>
-        <SegmentedControl touch label={t('customers.show')} value={view} onChange={(value) => setView(value === 'channels' ? 'channels' : value === 'profile' ? 'profile' : 'inbox')}
+        <SegmentedControl touch label={t('notifications.view')} value={view} onChange={(value) => setView(value === 'channels' ? 'channels' : value === 'profile' ? 'profile' : 'inbox')}
           options={[
-            { value: 'inbox', label: unread !== null && unread > 0 ? `${t('notifications.inbox')} (${unread})` : t('notifications.inbox') },
+            { value: 'inbox', label: t('notifications.inbox') },
             { value: 'channels', label: t('notifications.channels') },
             { value: 'profile', label: t('notifications.profile') },
           ]} />

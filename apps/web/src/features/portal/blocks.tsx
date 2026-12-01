@@ -24,7 +24,7 @@ export const SECTION_TITLE = 'font-section-heading text-section-heading text-on-
 export const PAGE_TITLE = 'font-title-lg-mobile text-title-lg-mobile text-on-surface tracking-tight'
 export const CAPTION = 'font-caption text-caption text-on-surface-variant'
 /** An amount: Inter with tabular figures. */
-export const AMOUNT = 'font-body-lg text-body-lg font-semibold text-on-surface tabular-nums'
+export const AMOUNT = 'font-body-lg text-body-lg font-semibold text-on-surface tabular-nums whitespace-nowrap'
 /** Text link with a 44 px touch height. */
 export const TEXT_LINK = 'inline-flex items-center gap-0.5 min-h-11 font-body-md text-body-md text-primary font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary'
 

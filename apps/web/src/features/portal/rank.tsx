@@ -73,7 +73,7 @@ function RankView({ status, rows, more, profile, words }: {
         <Banner tone="info" title={t('notice.plan.change_scheduled.title')}>{t('notice.plan.change_scheduled.text', { at: words.day(status.transition_notice.effective_from) })}</Banner>
       )}
       {newest === undefined && rows.length === 0
-        ? <PortalEmpty title={t('rank.no_period')}>{t('rank.no_period_text')}</PortalEmpty>
+        ? <PortalEmpty heading="h2" title={t('rank.no_period')}>{t('rank.no_period_text')}</PortalEmpty>
         : (
           <section aria-labelledby="rank-title" data-testid="card" className="bg-primary text-on-primary rounded-xl p-space-md shadow-md flex flex-col gap-space-sm">
             <span className="font-body-md text-body-md">

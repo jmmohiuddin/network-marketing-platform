@@ -262,13 +262,15 @@ describe('SC-38 notifications and profile', () => {
     expect(statements.closest('label')).toBe(screen.getByText('When a new statement or year-end tax statement is ready.').closest('label'))
   })
 
-  it('moves focus to the next notice after Mark read, and says the inbox count in its tab', async () => {
+  it('moves focus to the next notice after Mark read, and says how many are unread', async () => {
     const next = { ...notice, id: 'n2', template: 'payout.sent', topic: 'payout', params: { amount_minor: '8763', currency: 'EUR', masked: 'DE•• 3000' } }
     renderPortal(<NotificationsPage />, fetchByRoute({
       'GET /v1/me/notifications': () => page([notice, next]),
       'POST /v1/me/notifications/n1/read': () => ok({ ...notice, read_at: notice.created_at }),
     }), portalMe(), 2)
-    expect(screen.getByRole('radio', { name: 'Inbox (2)' })).toBeTruthy()
+    // The unread count is the line under the tabs (and the bell), not part of a tab's name: a long German label would wrap.
+    expect(screen.getByRole('radio', { name: 'Inbox' })).toBeTruthy()
+    expect(await screen.findByText('2 unread')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Mark read: Statement ready' }))
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Payout sent' })))
     // Unread is a dot plus the word; no one-sided accent stripe.

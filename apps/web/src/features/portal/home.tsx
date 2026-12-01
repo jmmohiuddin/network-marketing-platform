@@ -73,7 +73,7 @@ function LatestStatement({ summary, statement, words }: { readonly summary: Stat
   const { t } = words
   if (summary === null) {
     return (
-      <PortalEmpty title={t('home.no_statement')} action={<LinkButton href={PAYMENT} size="lg" prefetch={false}>{t('home.check_payment')}</LinkButton>}>
+      <PortalEmpty heading="h2" title={t('home.no_statement')} action={<LinkButton href={PAYMENT} size="lg" prefetch={false}>{t('home.check_payment')}</LinkButton>}>
         {t('home.no_statement_text')}
       </PortalEmpty>
     )
