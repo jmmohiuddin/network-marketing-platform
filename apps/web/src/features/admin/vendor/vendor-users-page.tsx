@@ -7,6 +7,7 @@ import { Button } from '../../../components/button'
 import { DataTable, type DataTableColumn } from '../../../components/data-table'
 import { ConfirmDialog } from '../../../components/modal'
 import { PageHeader } from '../../../components/page-header'
+import { RowMenu, type RowMenuItem } from '../../../components/row-menu'
 import { StatusBadge } from '../../../components/status-badge'
 import { useToast } from '../../../components/toast'
 import { countLabel } from '../../../lib/format'
@@ -16,7 +17,7 @@ import { formatDateTime } from '../format'
 import { LoadFailure } from '../page-states'
 import { tableError, useIdempotencyKey, usePagedList } from '../resource'
 import type { VendorUser } from '../types'
-import { MONO, NoticeCard, ROW_ACTIONS } from '../ui'
+import { MONO } from '../ui'
 import { InviteDialog } from '../users/invite-dialog'
 
 const VENDOR_USERS_PATH = '/v1/vendor-users'
@@ -107,26 +108,37 @@ export function VendorUsersPage() {
   const columns: readonly DataTableColumn<VendorUser>[] = [
     { key: 'user', header: 'Vendor user', cell: (user) => <MemberCell user={user} self={user.id === me.user.id} /> },
     { key: 'invitation', header: 'Invitation', cell: (user) => <InvitationCell user={user} /> },
-    { key: 'mfa', header: 'Authenticator app', cell: (user) => (user.mfa_enrolled ? 'Set up' : 'Not set up') },
-    { key: 'last', header: 'Last sign-in', align: 'end', cell: (user) => <span className={`${MONO} text-on-surface-variant whitespace-nowrap`}>{user.last_sign_in_at === null ? 'Never' : formatDateTime(user.last_sign_in_at)}</span> },
-    { key: 'state', header: 'State', cell: (user) => <StatusBadge state={user.state} /> },
+    {
+      key: 'signin',
+      header: 'Sign-in',
+      cell: (user) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <span className="font-body-sm text-body-sm text-on-surface">{user.mfa_enrolled ? 'App active' : 'No app yet'}</span>
+          <span className={`${MONO} text-on-surface-variant whitespace-nowrap font-normal`}>{user.last_sign_in_at === null ? 'Never signed in' : `Last ${formatDateTime(user.last_sign_in_at)}`}</span>
+        </div>
+      ),
+    },
+    { key: 'state', header: 'State', phone: 'hide', cell: (user) => <StatusBadge state={user.state} /> },
     {
       key: 'actions',
       header: 'Actions',
       align: 'end',
+      phone: 'footer',
       cell: (user) => {
         if (user.state === 'deactivated') return null
         const pending = user.invitation_status === 'pending_approval'
         // The inviter never decides their own invitation; the API also refuses anyone in the inviter's line.
         const mayDecide = pending && user.created_by !== me.user.id
+        const items: RowMenuItem[] = [
+          ...(user.state === 'invited' && !pending ? [{ label: 'Resend invitation', ariaLabel: `Resend invitation to ${user.email}`, icon: 'forward_to_inbox', onSelect: () => setAction({ kind: 'resend', user }) }] : []),
+          // The server refuses the last active vendor user; the dialog says so. Last, and in the error colour.
+          { label: 'Deactivate', ariaLabel: `Deactivate ${user.email}`, icon: 'person_off', destructive: true, onSelect: () => setAction({ kind: 'deactivate', user }) },
+        ]
         return (
-          <div className={ROW_ACTIONS}>
+          <div className="flex items-center justify-end gap-space-xs">
             {mayDecide && <Button size="sm" icon="verified_user" aria-label={`Approve invitation of ${user.email}`} onClick={() => setAction({ kind: 'decide', user, decision: 'approve' })}>Approve</Button>}
             {mayDecide && <Button variant="destructive" size="sm" aria-label={`Reject invitation of ${user.email}`} onClick={() => setAction({ kind: 'decide', user, decision: 'reject' })}>Reject</Button>}
-            {user.state === 'invited' && !pending && (
-              <Button variant="tertiary" size="sm" aria-label={`Resend invitation to ${user.email}`} onClick={() => setAction({ kind: 'resend', user })}>Resend invitation</Button>
-            )}
-            <Button variant="destructive" size="sm" aria-label={`Deactivate ${user.email}`} onClick={() => setAction({ kind: 'deactivate', user })}>Deactivate</Button>
+            <RowMenu label={`More actions for ${user.email}`} items={items} />
           </div>
         )
       },
@@ -136,22 +148,19 @@ export function VendorUsersPage() {
     <>
       <PageHeader
         title="Vendor users"
-        summary="People who operate this console. A tenant one vendor user provisions is approved by another, so keep at least two active."
+        summary="People who operate this console. A tenant one vendor user provisions is approved by another, so keep at least two active. An invitation is mailed only after another vendor user, not linked to the inviter by an invitation, approves it."
         actions={<Button variant="primary" icon="person_add" data-testid="primary-action" onClick={() => setAction({ kind: 'invite' })}>Invite vendor user</Button>}
       />
-      <NoticeCard icon="admin_panel_settings" heading="h2" title="Every invitation needs a second vendor user">
-        An invitation is mailed only after another vendor user, not linked to the inviter by an invitation, approves it.
-      </NoticeCard>
-      <DataTable
+      <div data-testid="card"><DataTable
         caption={users.loading ? 'Vendor users' : `${countLabel(users.rows.length, 'vendor user')} on this page`}
         columns={columns}
         rows={users.rows}
         rowKey={(user) => user.id}
         loading={users.loading}
         error={tableError(users)}
-        empty={{ title: 'No vendor users.' }}
+        empty={{ title: 'No vendor users', description: 'Vendor users operate this console. Invite a second one: a tenant one of you provisions is approved by the other.', icon: 'group_add' }}
         pagination={users.pagination}
-      />
+      /></div>
       {action?.kind === 'invite' && (
         <InviteDialog
           endpoint={VENDOR_USERS_PATH}

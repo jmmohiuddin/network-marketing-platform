@@ -192,7 +192,7 @@ export function ConnectorsTab({ connectors, adding, onAddClosed, onAdd }: Connec
         <EmptyState
           title="No storefront is connected"
           icon="shopping_bag"
-          action={!readOnly && onAdd !== undefined ? <Button variant="primary" icon="add_circle" onClick={onAdd}>Add connector</Button> : undefined}
+          action={!readOnly && onAdd !== undefined ? <Button icon="add_circle" onClick={onAdd}>Add connector</Button> : undefined}
         >
           A connector is one store that sells in a market. Its orders arrive through a webhook URL that is shown after you add it, and its state shows under Sync health.
         </EmptyState>

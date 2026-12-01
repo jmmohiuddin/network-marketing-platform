@@ -216,7 +216,7 @@ export function WebhooksTab({ endpoints, onChanged, onAdd }: {
           title: 'No webhook endpoints yet',
           description: 'A webhook endpoint is a URL of yours that we call when something happens: a snapshot is ready, a market goes live or a case is decided. Each call is signed with a secret that is shown once.',
           icon: 'webhook',
-          action: !readOnly && onAdd !== undefined ? <Button variant="primary" icon="add_circle" onClick={onAdd}>Add webhook endpoint</Button> : undefined,
+          action: !readOnly && onAdd !== undefined ? <Button icon="add_circle" onClick={onAdd}>Add webhook endpoint</Button> : undefined,
         }}
         pagination={endpoints.pagination}
         selectedKey={selected?.id}

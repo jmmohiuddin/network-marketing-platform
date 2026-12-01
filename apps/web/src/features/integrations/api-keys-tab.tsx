@@ -119,7 +119,7 @@ export function ApiKeysTab({ accounts, onChanged, onCreate }: {
         <EmptyState
           title="No service accounts yet"
           icon="smart_toy"
-          action={!readOnly && onCreate !== undefined ? <Button variant="primary" icon="add_circle" onClick={onCreate}>Create service account</Button> : undefined}
+          action={!readOnly && onCreate !== undefined ? <Button icon="add_circle" onClick={onCreate}>Create service account</Button> : undefined}
         >
           A service account is one system that reads your data through the API. Each has its own keys, which are shown once.
         </EmptyState>

@@ -199,11 +199,76 @@ describe('vendor console', () => {
     await user.click(await screen.findByRole('button', { name: 'Request support session' }))
     const dialog = screen.getByRole('dialog')
     const audit = await within(dialog).findByLabelText('Audit log')
-    expect(document.getElementById(audit.getAttribute('aria-describedby')!)?.textContent).toBe('Approved by: Tenant admin')
+    // The approver is said once per group; only an area nobody can approve carries its own note.
+    expect(audit.getAttribute('aria-describedby')).toBeNull()
+    const group = within(dialog).getByRole('group', { name: 'Compliance and cases' })
+    expect(group.textContent).toContain('Tenant admin approves these areas, except where marked.')
     const exports = within(dialog).getByLabelText('Row exports')
     expect(document.getElementById(exports.getAttribute('aria-describedby')!)?.textContent).toMatch(/^No base role can approve this/)
     expect(within(dialog).queryByLabelText('Compensation plans')).toBeNull()
     expect(within(dialog).queryByLabelText('plan.activate')).toBeNull()
+  })
+
+  it('groups the areas of a session request, counts the chosen ones and selects a whole group', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <VendorSessionsPage />, fetchByRoute({
+      'GET /v1/support-sessions': () => ok([]),
+      'GET /v1/tenants': () => ok([tenant({ state: 'live' })]),
+      'GET /v1/support-sessions/limits': () => ok({ max_minutes: 120, scopes: ['compliance.read', 'audit.read', 'order.read', 'ledger.read', 'payout.read', 'tax.read'] }),
+    }))
+    await user.click(await screen.findByRole('button', { name: 'Request support session' }))
+    const dialog = screen.getByRole('dialog')
+    await within(dialog).findByLabelText('Audit log')
+    expect(within(dialog).getAllByRole('group').map((group) => group.querySelector('legend')?.textContent).filter((name) => name !== undefined && name !== 'Areas you need to see'))
+      .toEqual(['People and orders', 'Money and tax', 'Compliance and cases'])
+    expect(within(dialog).getByText('No area chosen yet')).toBeTruthy()
+    await user.click(within(dialog).getByLabelText('Select all in Money and tax'))
+    expect(within(dialog).getByText('3 areas chosen')).toBeTruthy()
+    expect((within(dialog).getByLabelText('Payout batches and reconciliation') as HTMLInputElement).checked).toBe(true)
+    await user.click(within(dialog).getByLabelText('Select all in Money and tax'))
+    expect(within(dialog).getByText('No area chosen yet')).toBeTruthy()
+    await user.click(within(dialog).getByLabelText('Orders'))
+    expect(within(dialog).getByText('1 area chosen')).toBeTruthy()
+  })
+
+  it('leads with the sessions the vendor user can open now, and opens one from there', async () => {
+    const user = userEvent.setup()
+    window.sessionStorage.clear()
+    renderAs(ME, <VendorSessionsPage />, fetchByRoute({
+      'GET /v1/support-sessions': () => ok([session({ state: 'approved', starts_at: '2020-01-01T00:00:00.000Z' })]),
+    }))
+    const strip = (await screen.findByRole('heading', { name: 'Ready to open (1)' })).closest('section')!
+    expect(within(strip).getByText('acme')).toBeTruthy()
+    expect(within(strip).getByText(/^Ends in/)).toBeTruthy()
+    await user.click(within(strip).getByRole('button', { name: 'Open the tenant app of acme (read-only)' }))
+    expect(leavePage).toHaveBeenCalledWith('/')
+    window.sessionStorage.clear()
+  })
+
+  it('shows no ready strip when no session can be opened', async () => {
+    renderAs(ME, <VendorSessionsPage />, fetchByRoute({ 'GET /v1/support-sessions': () => ok([session({ state: 'ended' })]) }))
+    await screen.findByRole('table')
+    expect(screen.queryByRole('heading', { name: /Ready to open/ })).toBeNull()
+  })
+
+  it('says in a status line what waits for the vendor, and filters by state in tabs', async () => {
+    const user = userEvent.setup()
+    renderAs(ME, <TenantsPage />, fetchByRoute({
+      'GET /v1/tenants': () => ok([tenant(), tenant({ id: 't2', slug: 'live', legal_name: 'Live Co', state: 'live', job_health: { queued: 0, running: 0, failed: 0 } })]),
+    }))
+    const status = (await screen.findByText(/2 tenants/)).closest('[role="status"]')!
+    expect(status.textContent).toContain('1 waiting for a second vendor user')
+    expect(status.textContent).toContain('1 tenant with failed jobs')
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, ''))).toEqual(['All', 'Provisioning', 'Implementation', 'Live', 'Archived'])
+    expect(screen.getByRole('tab', { name: 'Provisioning 1' })).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: 'Live 1' }))
+    expect(router.replace).toHaveBeenLastCalledWith('/vendor?tab=live')
+  })
+
+  it('offers a tenant waiting for approval its next step in the row, as a link', async () => {
+    renderAs(ME, <TenantsPage />, fetchByRoute({ 'GET /v1/tenants': () => ok([tenant()]) }))
+    const link = await screen.findByRole('link', { name: 'Review and approve acme' })
+    expect(link.getAttribute('href')).toBe('/vendor/tenants/t1')
   })
 
   it('ends only the vendor user’s own active session', async () => {
@@ -255,11 +320,15 @@ describe('vendor console: vendor users (BUG-011)', () => {
       'POST /v1/vendor-users/v3/deactivate': () => apiError(422, 'LAST_VENDOR_USER', refusal),
     })
     renderAs(ME, <VendorUsersPage />, fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Resend invitation to ola@vendor.example' }))
-    expect(screen.queryByRole('button', { name: 'Resend invitation to max@vendor.example' })).toBeNull()
+    // Resend and Deactivate are in the row's menu (Deactivate last, in the error colour); Approve and Reject stay visible.
+    await user.click(await screen.findByRole('button', { name: 'More actions for ola@vendor.example' }))
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Resend invitation to ola@vendor.example', 'Deactivate ola@vendor.example'])
+    await user.click(screen.getByRole('menuitem', { name: 'Resend invitation to ola@vendor.example' }))
     await user.click(within(screen.getByRole('dialog', { name: 'Resend invitation' })).getByRole('button', { name: 'Resend invitation' }))
     expect(await screen.findByText('A new invitation was sent to ola@vendor.example.')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Deactivate max@vendor.example' }))
+    await user.click(screen.getByRole('button', { name: 'More actions for max@vendor.example' }))
+    expect(screen.queryByRole('menuitem', { name: 'Resend invitation to max@vendor.example' })).toBeNull()
+    await user.click(screen.getByRole('menuitem', { name: 'Deactivate max@vendor.example' }))
     await user.click(within(screen.getByRole('dialog', { name: 'Deactivate vendor user' })).getByRole('button', { name: 'Deactivate vendor user' }))
     expect(await screen.findByText(refusal)).toBeTruthy()
   })
