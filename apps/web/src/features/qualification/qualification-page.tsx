@@ -3,9 +3,13 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState } from 'react'
-import { LinkButton } from '../../components/button'
+import { Button, LinkButton } from '../../components/button'
 import { DataTable } from '../../components/data-table'
+import { Disclosure } from '../../components/disclosure'
+import { Drawer } from '../../components/drawer'
 import { Select } from '../../components/form-field'
+import { KpiStat } from '../../components/kpi-strip'
+import { PageHeader } from '../../components/page-header'
 import { StatusBadge } from '../../components/status-badge'
 import { EmptyState, LoadingState, NotAvailable } from '../../components/states'
 import { useSession } from '../../lib/session'
@@ -55,28 +59,20 @@ function Qualification({ participantId }: { readonly participantId: string }) {
   const calendarId = calendars.find((calendar) => calendar.id === params.get('calendar'))?.id ?? ''
   const name = detail.display_name ?? detail.external_ref
   return (
-    <div className="flex flex-col gap-space-lg">
-      <div className="-mx-space-lg -mt-space-md px-space-lg py-space-sm bg-surface-container-low flex flex-col md:flex-row md:items-center justify-between gap-space-sm">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-space-xs font-caption text-caption text-secondary">
-          <Link className="hover:text-primary hover:underline" href="/people">People</Link>
-          <span aria-hidden="true">›</span>
-          <Link className={`${MONO} text-on-surface hover:underline`} href={`/people/${detail.id}`}>{detail.external_ref}</Link>
-          <span aria-hidden="true">›</span>
-          <span aria-current="page" className="text-on-surface font-semibold">Qualification</span>
-        </nav>
-      </div>
-      <section className={`${CARD} p-space-lg flex flex-col lg:flex-row lg:items-center justify-between gap-space-lg`}>
-        <div className="flex flex-col gap-space-xs min-w-0">
-          <div className="flex items-center gap-space-sm flex-wrap">
-            <h1 className="font-title-lg-mobile text-title-lg-mobile sm:font-title-lg sm:text-title-lg text-on-surface tracking-tight">Rank and qualification: {name}</h1>
-            {position !== undefined && <span className="font-data-mono-md text-data-mono-md text-primary bg-primary-fixed px-2 py-0.5 rounded font-semibold">{position.position_ref}</span>}
-          </div>
-          <p className="font-body-md text-body-md text-secondary">Committed qualification state per period: paid-as and title per ladder, measures, carry, counters, flags and banked amounts. State changes only through a committed run.</p>
-        </div>
-        {position !== undefined && can('genealogy.read') && (
-          <LinkButton variant="primary" icon="account_tree" href={`/genealogy?root=${position.id}`} data-testid="primary-action">Open sponsor tree</LinkButton>
-        )}
-      </section>
+    <div className="flex flex-col gap-space-md">
+      <PageHeader
+        title="Rank and qualification"
+        breadcrumbs={[{ label: 'People', href: '/people' }, { label: detail.external_ref, href: `/people/${detail.id}` }, { label: 'Qualification' }]}
+        summary="Committed state per period: paid-as and title per ladder, measures, carry, counters, flags and banked amounts. State changes only through a committed run."
+        meta={<>
+          <span className="font-semibold text-on-surface">{name}</span>
+          <span className={MONO}>{detail.external_ref}</span>
+          {position !== undefined && <span className={MONO}>{position.position_ref}</span>}
+        </>}
+        actions={position !== undefined && can('genealogy.read') ? (
+          <LinkButton icon="account_tree" href={`/genealogy?root=${position.id}`} data-testid="primary-action">Open sponsor tree</LinkButton>
+        ) : undefined}
+      />
       {position === undefined ? <EmptyState title="This participant holds no position, so there is no qualification state." /> : (
         <>
           <div className="flex flex-wrap gap-space-sm items-end" role="group" aria-label="Choose position and calendar">
@@ -114,6 +110,7 @@ function History({ positionId, calendarId, calendars }: HistoryProps) {
     const calendar = calendars.find((candidate) => candidate.id === row.period.calendar_id)
     return periodLabelIn(row.period, calendar?.cutoff_time_zone)
   }
+  const [detailRow, setDetailRow] = useState<QualificationRow | null>(null)
   return (
     <>
       {latest !== undefined && (
@@ -125,13 +122,9 @@ function History({ positionId, calendarId, calendars }: HistoryProps) {
               <StatusBadge state="neutral" label={`Title ${ranksText(latest.titles)}`} />
             </span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-space-md" data-testid="metrics">
-            {latest.measures.map((measure) => (
-              <div key={measure.measure} className={`${CARD} p-space-md flex flex-col gap-space-xs`}>
-                <span className="font-caption text-caption text-secondary uppercase font-semibold">{measure.measure}</span>
-                <span className="font-data-mono-lg text-data-mono-lg text-on-surface font-bold">{measureText(latest, measure.measure, scale)}</span>
-              </div>
-            ))}
+          {/* One strip of the period's measures (data-testid="metrics", one div per measure: the visual harness contract). */}
+          <div data-testid="metrics" className="grid grid-cols-2 lg:flex bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden [&>*]:border-b [&>*]:border-outline-variant/60 lg:[&>*]:border-b-0 lg:[&>*]:border-r [&>*:last-child]:border-0 [&>*:last-child:nth-child(odd)]:col-span-2">
+            {latest.measures.map((measure) => <KpiStat key={measure.measure} label={measure.measure} value={measureText(latest, measure.measure, scale)} />)}
           </div>
         </section>
       )}
@@ -149,19 +142,30 @@ function History({ positionId, calendarId, calendars }: HistoryProps) {
             },
             { key: 'paid', header: 'Paid-as', cell: (row) => ranksText(row.paid_as) },
             { key: 'title', header: 'Title', cell: (row) => ranksText(row.titles) },
-            ...keys.map((key) => ({ key: `m-${key}`, header: key, align: 'end' as const, cell: (row: QualificationRow) => <span className={MONO}>{measureText(row, key, scale)}</span> })),
-            ...STATE_FACTS.map((label, index) => ({ key: `f-${label}`, header: label, cell: (row: QualificationRow) => stateFacts(row, scale)[index] })),
+            // Every measure on one line ("pv 300,000 · gv 3,100,000"), not a column each: the rest of the state is one tap away.
+            { key: 'measures', header: 'Measures', cell: (row) => <span className={MONO}>{keys.map((key) => `${key} ${measureText(row, key, scale)}`).join(' · ') || '—'}</span> },
+            { key: 'details', header: 'Details', align: 'end', phone: 'footer', cell: (row) => <Button size="sm" icon="open_in_full" aria-label={`Details of ${periodText(row)}`} onClick={() => setDetailRow(row)}>Details</Button> },
           ]}
           rows={rows}
           rowKey={(row) => row.period.id}
           loading={list.loading}
           error={tableError(list)}
-          empty={{ title: 'No committed period yet for this position' }}
+          empty={{ title: 'No committed period yet for this position', description: 'Qualification state is written when a run is committed; it appears here for each committed period.', icon: 'military_tech' }}
           pagination={list.pagination}
-          stickyFirstColumn
         />
       </section>
-      {rows.length > 1 && <Compare rows={rows} keys={keys} scale={scale} periodText={periodText} />}
+      {rows.length > 1 && <Disclosure summary="Compare periods" meta="Two committed periods side by side"><Compare rows={rows} keys={keys} scale={scale} periodText={periodText} /></Disclosure>}
+      {detailRow !== null && (
+        <Drawer open onClose={() => setDetailRow(null)} title={`Qualification state: ${periodText(detailRow)}`} description={`Committed run ${shortId(detailRow.run_id)}`} icon="military_tech">
+          <dl className="flex flex-col gap-space-sm" data-testid="state-details">
+            <div className="flex flex-col gap-0.5"><dt className="font-caption text-caption text-secondary uppercase font-semibold">Paid-as</dt><dd className={MONO}>{ranksText(detailRow.paid_as)}</dd></div>
+            <div className="flex flex-col gap-0.5"><dt className="font-caption text-caption text-secondary uppercase font-semibold">Title</dt><dd className={MONO}>{ranksText(detailRow.titles)}</dd></div>
+            {STATE_FACTS.map((label, index) => (
+              <div key={label} className="flex flex-col gap-0.5"><dt className="font-caption text-caption text-secondary uppercase font-semibold">{label}</dt><dd className={`${MONO} break-words`}>{stateFacts(detailRow, scale)[index]}</dd></div>
+            ))}
+          </dl>
+        </Drawer>
+      )}
     </>
   )
 }
@@ -176,8 +180,7 @@ function Compare({ rows, keys, scale, periodText }: { readonly rows: readonly Qu
   const right = factsOf(b, keys, scale)
   const options = rows.map((row) => ({ value: row.period.id, label: periodText(row) }))
   return (
-    <section className={`${CARD} p-space-md flex flex-col gap-space-sm`} aria-labelledby="compare-title" data-testid="compare">
-      <h2 id="compare-title" className={HEADING}>Compare periods</h2>
+    <div className="flex flex-col gap-space-sm" data-testid="compare">
       <div className="flex flex-wrap gap-space-sm items-end">
         <Select label="Earlier period" value={a.period.id} options={options} onChange={(event) => setFirst(event.target.value)} />
         <Select label="Later period" value={b.period.id} options={options} onChange={(event) => setSecond(event.target.value)} />
@@ -196,6 +199,6 @@ function Compare({ rows, keys, scale, periodText }: { readonly rows: readonly Qu
         rowKey={(index) => String(index)}
         empty={{ title: 'Nothing to compare' }}
       />
-    </section>
+    </div>
   )
 }

@@ -6,6 +6,7 @@ import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { DataTable } from '../../components/data-table'
+import { InspectorLayout, InspectorPanel } from '../../components/inspector-panel'
 import { Modal } from '../../components/modal'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
@@ -171,13 +172,19 @@ function ExportForFiling({ marketId, taxYear }: { readonly marketId: string; rea
   )
 }
 
-/** sc_12 statement inspector: the payee's latest statement version, its totals by rule, and Download. focus: move focus here on mount (after Inspect). */
+/**
+ * sc_12 statement inspector body: the payee's latest statement version, its totals by rule, and Download. It sits in an
+ * InspectorPanel (docked beside the payees from xl, a drawer below, so the table keeps the full width until a payee is
+ * inspected). focus: move focus to its heading on mount (after Inspect), for the docked panel; a drawer moves it itself.
+ */
 function Inspector({ marketId, taxYear, payee, market, focus }: { readonly marketId: string; readonly taxYear: number; readonly payee: string; readonly market: Market; readonly focus: boolean }) {
   const api = useApi()
   const heading = useRef<HTMLHeadingElement>(null)
-  // Below xl the inspector sits under the payee table: focusing its heading also scrolls it into view.
+  // After the panel is on screen: a drawer is opened (showModal) by its own effect, which runs after this one.
   useEffect(() => {
-    if (focus) heading.current?.focus()
+    if (!focus) return undefined
+    const timer = window.setTimeout(() => heading.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
   }, [focus])
   const forms = useResource<TaxForm[]>('/v1/tax/year-end-forms', { market_id: marketId, tax_year: taxYear, participant_id: payee })
   const [problem, setProblem] = useState<string | null>(null)
@@ -192,10 +199,10 @@ function Inspector({ marketId, taxYear, payee, market, focus }: { readonly marke
     }
   }
   return (
-    <section className={CARD} aria-labelledby="inspector-title" data-testid="inspector">
-      <h2 id="inspector-title" ref={heading} tabIndex={-1} className={`${HEADING} focus:outline-none`}>Statement inspector</h2>
+    <div className="flex flex-col gap-space-sm" data-testid="inspector">
+      <h3 id="inspector-title" ref={heading} tabIndex={-1} className={`${HEADING} focus:outline-none`}>Statement of tax year {taxYear}</h3>
       {forms.error !== null && <LoadFailure error={forms.error} onRetry={forms.reload} section />}
-      {forms.data === null && forms.error === null && <LoadingState label="Loading the statement" />}
+      {forms.data === null && forms.error === null && <LoadingState label="Loading the statement" plain />}
       {forms.data !== null && form === undefined && <p className={NOTE}>No statement has been generated for this payee in this tax year.</p>}
       {form !== undefined && (
         <>
@@ -208,7 +215,7 @@ function Inspector({ marketId, taxYear, payee, market, focus }: { readonly marke
           <dl className="grid grid-cols-1 sm:grid-cols-3 gap-space-xs">
             {([['Gross', form.totals.gross_minor], ['Taxable', form.totals.taxable_minor], ['Withheld', form.totals.withheld_minor]] as const).map(([label, minor]) => (
               <div key={label} className="p-space-sm bg-surface-container-low rounded">
-                <dt className="font-caption text-[11px] font-semibold text-secondary uppercase">{label}</dt>
+                <dt className="font-caption text-caption font-semibold text-secondary uppercase">{label}</dt>
                 <dd className={`${MONO} font-semibold text-on-surface`}>{marketMoney(minor, market)}</dd>
               </div>
             ))}
@@ -226,7 +233,7 @@ function Inspector({ marketId, taxYear, payee, market, focus }: { readonly marke
           {problem !== null && <p role="alert" className="font-caption text-caption text-error">{problem}</p>}
         </>
       )}
-    </section>
+    </div>
   )
 }
 
@@ -263,18 +270,31 @@ export function YearEndTab({ market, taxYear, onChanged, payeeId, onInspect, onS
     { key: 'gross', header: `Gross (${market.currency})`, align: 'end' as const, cell: (row: YearEndPayee) => <span className={MONO}>{marketMoney(row.gross_minor, market)}</span> },
     { key: 'withheld', header: `Withheld (${market.currency})`, align: 'end' as const, cell: (row: YearEndPayee) => <span className={MONO}>{marketMoney(row.withheld_minor, market)}</span> },
     { key: 'statement', header: 'Statement', cell: (row: YearEndPayee) => (!row.included ? 'Not included' : row.tax_id === 'missing' ? 'Held' : row.latest_version === null ? 'Not generated yet' : `Version ${row.latest_version}`) },
-    { key: 'actions', header: 'Actions', align: 'end' as const, cell: (row: YearEndPayee) => (
+    { key: 'actions', header: 'Actions', align: 'end' as const, phone: 'footer' as const, cell: (row: YearEndPayee) => (
       <Button size="sm" icon="visibility" aria-label={`Inspect the statement of ${row.participant.external_ref}`} onClick={() => {
         setInspected(true)
         onInspect(row.participant.id)
       }}>Inspect</Button>
     ) },
   ]
+  const latest = generations.data[0]
   return (
     <div className="flex flex-col gap-space-md">
-      <Stepper label="Year-end statement steps" steps={yearEndSteps(data, generations.data, taxYear)} />
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-md items-start">
-        <div className="xl:col-span-8 flex flex-col gap-space-md min-w-0">
+      <div className="flex flex-col gap-space-xxs">
+        <Stepper label="Year-end statement steps" variant="line" steps={yearEndSteps(data, generations.data, taxYear)} />
+        <p className={NOTE}>
+          Tax year {data.bounds === null ? taxYear : `${formatDay(data.bounds.starts_on)} to ${formatDay(data.bounds.ends_on)}`}.{latest === undefined ? ' No statement generated yet.' : ` Last generation: ${generationText(latest)}.`}
+        </p>
+      </div>
+      <InspectorLayout
+        open={payee !== null}
+        inspector={(
+          <InspectorPanel open={payee !== null} onClose={() => onInspect(null)} title="Statement inspector" icon="description">
+            {payee !== null && <Inspector key={payee} marketId={market.id} taxYear={taxYear} payee={payee} market={market} focus={inspected} />}
+          </InspectorPanel>
+        )}
+      >
+        <div className="flex flex-col gap-space-md min-w-0">
           <Validation yearEnd={data} market={market} onMissing={onShowMissing} />
           {canForm && (
             <section className={CARD} aria-labelledby="generate-title">
@@ -289,16 +309,11 @@ export function YearEndTab({ market, taxYear, onChanged, payeeId, onInspect, onS
               {countLabel(data.totals.included, 'payee')} included: tax was withheld{data.form_rule?.min_gross_minor == null ? '' : `, or gross reached ${marketMoney(data.form_rule.min_gross_minor, market)}`}. {data.totals.held} held for a missing tax id.
             </p>
             <DataTable bare caption={`Payees of tax year ${taxYear}`} columns={columns} rows={data.payees} rowKey={(row) => row.participant.id}
-              loading={yearEnd.loading} selectedKey={payee ?? undefined} stackOnPhone empty={{ title: 'No payee was paid in this tax year.' }}
+              loading={yearEnd.loading} selectedKey={payee ?? undefined} empty={{ title: 'No payee was paid in this tax year' }}
               pagination={{ hasPrevious: pages.hasPrevious, hasNext: nextCursor !== null, onPrevious: pages.previous, onNext: () => nextCursor !== null && pages.next(nextCursor) }} />
           </section>
         </div>
-        <div className="xl:col-span-4 flex flex-col gap-space-md min-w-0">
-          {payee === null
-            ? <section className={CARD} aria-labelledby="inspector-title"><h2 id="inspector-title" className={HEADING}>Statement inspector</h2><p className={NOTE}>Inspect a payee to see its statement and download it.</p></section>
-            : <Inspector key={payee} marketId={market.id} taxYear={taxYear} payee={payee} market={market} focus={inspected} />}
-        </div>
-      </div>
+      </InspectorLayout>
     </div>
   )
 }

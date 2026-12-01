@@ -4,14 +4,14 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
-import { Button } from '../../components/button'
+import { Button, LinkButton } from '../../components/button'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { Drawer } from '../../components/drawer'
 import { FileDropZone } from '../../components/file-drop-zone'
 import { Select } from '../../components/form-field'
-import { KpiCard } from '../../components/kpi-card'
 import { PageHeader } from '../../components/page-header'
 import { EmptyState, LoadingState } from '../../components/states'
+import { TabPanel, Tabs } from '../../components/tabs'
 import { StatusBadge } from '../../components/status-badge'
 import { useToast } from '../../components/toast'
 import { newIdempotencyKey } from '../../lib/api'
@@ -27,6 +27,7 @@ import { LoadFailure } from '../admin/page-states'
 import { tableError, usePagedList } from '../admin/resource'
 import type { ProviderRecord } from '../markets/types'
 import { useQueryParams } from '../people/url'
+import { useDefaultedTab } from '../periods/default-tab'
 import { marketMoney } from '../periods/format'
 import {
   accountText, batchPath, EVENT_LABELS, EXCEPTION_KIND_LABELS, INSTRUCTION_BADGES, INSTRUCTION_STATE_LABELS, INSTRUCTION_STATES, lastErrorText, payeeText,
@@ -35,7 +36,7 @@ import {
   EXCEPTIONS_PATH, ITEMS_PATH, PROVIDERS_PATH, SUMMARY_PATH, type ImportResult, type LedgerEntry, type PayoutException,
   type ProviderSummary, type ReconciliationItem,
 } from './types'
-import { LABEL, LINK, MONO, PayeeLink, RegisterCard, useMarkets } from './ui'
+import { LABEL, LINK, MONO, PayeeLink, useMarkets } from './ui'
 
 // PLAN B4 2.3: the API takes result files up to 5 MB.
 const REPORT_MAX_BYTES = 5 * 1024 * 1024
@@ -43,19 +44,23 @@ const NOTE_MAX = 1000
 
 type Markets = ReadonlyMap<string, Market>
 
-function ProviderKpis({ provider, markets }: { readonly provider: ProviderSummary; readonly markets: Markets }) {
-  const market = markets.get(provider.market_id)
-  const money = (minor: string) => marketMoney(minor, market)
+/**
+ * What each provider holds, as one table (a strip of four cards per provider made twelve cards for three providers
+ * before any instruction). Keeps data-testid="kpis" on its wrapper for the visual harness.
+ */
+function ProviderTotals({ providers, markets }: { readonly providers: readonly ProviderSummary[]; readonly markets: Markets }) {
+  const money = (provider: ProviderSummary, minor: string) => marketMoney(minor, markets.get(provider.market_id))
+  const columns: DataTableColumn<ProviderSummary>[] = [
+    { key: 'provider', header: 'Provider', cell: (p) => `${p.provider} · ${markets.get(p.market_id)?.code ?? '—'}` },
+    { key: 'transit', header: 'In transit', align: 'end', cell: (p) => <span className="flex flex-col items-end"><span className="whitespace-nowrap">{money(p, p.in_transit.amount_minor)}</span><span className="font-caption text-caption text-secondary">{countLabel(p.in_transit.count, 'instruction')}</span></span> },
+    { key: 'settled', header: 'Settled', align: 'end', cell: (p) => <span className="flex flex-col items-end"><span className="whitespace-nowrap">{money(p, p.settled.amount_minor)}</span><span className="font-caption text-caption text-secondary">{countLabel(p.settled.count, 'instruction')}</span></span> },
+    { key: 'returned', header: 'Returned', align: 'end', cell: (p) => <span className="flex flex-col items-end"><span className="whitespace-nowrap">{money(p, p.returned.amount_minor)}</span><span className="font-caption text-caption text-secondary">{countLabel(p.returned.count, 'instruction')}, back in payable</span></span> },
+    { key: 'exceptions', header: 'Open exceptions', align: 'end', cell: (p) => <span className="flex flex-col items-end"><span className="font-semibold">{p.open_exceptions.toLocaleString()}</span><span className="font-caption text-caption text-secondary">{countLabel(p.failed.count, 'failed instruction')}</span></span> },
+  ]
   return (
-    <section aria-labelledby={`provider-${provider.id}`} className="flex flex-col gap-space-xs">
-      <h2 id={`provider-${provider.id}`} className="font-section-heading text-section-heading text-on-surface">{provider.provider} · {market?.code ?? '—'}</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md" data-testid="kpis">
-        <KpiCard label="In transit" icon="sync_alt" value={money(provider.in_transit.amount_minor)} detail={countLabel(provider.in_transit.count, 'instruction')} />
-        <KpiCard label="Settled" icon="check_circle" value={money(provider.settled.amount_minor)} detail={countLabel(provider.settled.count, 'instruction')} />
-        <KpiCard label="Returned" icon="undo" value={money(provider.returned.amount_minor)} detail={`${countLabel(provider.returned.count, 'instruction')}, back in payable`} />
-        <KpiCard label="Open exceptions" icon="report" value={provider.open_exceptions.toLocaleString()} detail={`${countLabel(provider.failed.count, 'failed instruction')}`} />
-      </div>
-    </section>
+    <div data-testid="kpis">
+      <DataTable caption="Totals per payout provider" columns={columns} rows={providers} rowKey={(p) => p.id} empty={{ title: 'No payout provider is recorded yet' }} />
+    </div>
   )
 }
 
@@ -71,14 +76,20 @@ const EXCEPTION_CHIPS: readonly Chip[] = [{ value: null, label: 'Open' }, { valu
 
 /** sc_30-style chips: one state at a time (the API filters by one state); the first chip clears the URL parameter. */
 function StateChips({ label, chips, value, onChange }: { readonly label: string; readonly chips: readonly Chip[]; readonly value: string | null; readonly onChange: (value: string | null) => void }) {
-  const chip = (selected: boolean) => `inline-flex items-center px-2 py-0.5 rounded font-caption text-caption focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${selected ? 'bg-primary text-on-primary font-semibold' : 'bg-surface-container-high text-on-surface hover:bg-surface-container'}`
+  const chip = (selected: boolean) => `inline-flex items-center min-h-8 px-3 rounded font-caption text-caption focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${selected ? 'bg-primary text-on-primary font-semibold' : 'bg-surface-container-high text-on-surface hover:bg-surface-container'}`
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-space-xs px-space-md py-space-sm border-b border-surface-container">
-      <span className="font-caption text-caption text-on-surface-variant uppercase font-semibold">State:</span>
-      {chips.map((c) => (
-        <button key={c.label} type="button" className={chip(value === c.value)} aria-pressed={value === c.value} onClick={() => onChange(c.value)}>{c.label}</button>
-      ))}
-    </div>
+    <>
+      {/* Seven states are a select on a phone, a row of chips from sm. */}
+      <div role="group" aria-label={label} className="max-sm:hidden flex flex-wrap items-center gap-space-xs px-space-md py-space-sm border-b border-surface-container">
+        <span className="font-caption text-caption text-on-surface-variant uppercase font-semibold">State:</span>
+        {chips.map((c) => (
+          <button key={c.label} type="button" className={chip(value === c.value)} aria-pressed={value === c.value} onClick={() => onChange(c.value)}>{c.label}</button>
+        ))}
+      </div>
+      <div className="sm:hidden px-space-md py-space-sm border-b border-surface-container">
+        <Select label="State" value={value ?? ''} options={chips.map((c) => ({ value: c.value ?? '', label: c.label }))} onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)} />
+      </div>
+    </>
   )
 }
 
@@ -234,6 +245,15 @@ export function ReconciliationPage() {
   const [importing, setImporting] = useState(false)
   const [imported, setImported] = useState<ImportResult | null>(null)
   const [resolving, setResolving] = useState<PayoutException | null>(null)
+  // The tab is chosen before any early return, so the hooks run in the same order on every render.
+  const openExceptions = summary.data?.providers.reduce((sum, provider) => sum + provider.open_exceptions, 0) ?? 0
+  // The exceptions are the work: they lead when any are open. A link to an instruction, or to a state of them, opens the instructions.
+  const tabs = [
+    { id: 'exceptions', label: 'Exceptions', ...(openExceptions > 0 ? { count: openExceptions, countLabel: 'open', tone: 'attention' as const } : {}) },
+    { id: 'instructions', label: 'Instructions' },
+  ]
+  const wantsInstructions = state !== null || itemId !== null
+  const [tab, selectTab] = useDefaultedTab(tabs, wantsInstructions || (exceptionFilter === null && openExceptions === 0 && summary.data !== null) ? 'instructions' : 'exceptions')
   if (isNotAvailable(summary.error)) return <LoadFailure error={summary.error} onRetry={summary.reload} />
   const canReconcile = !readOnly && can('payout.reconcile')
   const fileProviders = (providers.data ?? []).filter((p) => p.state === 'recorded' && p.adapter === 'bank_file_csv')
@@ -298,24 +318,40 @@ export function ReconciliationPage() {
       )}
       {summary.error !== null && <LoadFailure error={summary.error} onRetry={summary.reload} section />}
       {summary.loading && <LoadingState label="Loading provider totals" />}
-      {summary.data !== null && summary.data.providers.length === 0 && <EmptyState title="No payout provider is recorded yet." />}
-      {summary.data?.providers.map((provider) => <ProviderKpis key={provider.id} provider={provider} markets={markets} />)}
-      <RegisterCard title="Instructions" note="Each payment sent to a provider, with what the provider reported">
-        <StateChips label="Filter instructions by state" chips={INSTRUCTION_CHIPS} value={state} onChange={(next) => setParams({ state: next, item: null })} />
-        <DataTable
-          key={state ?? 'all'} bare stackOnPhone caption="Payout instructions" columns={itemColumns} rows={items.rows} rowKey={(i) => i.id} loading={items.loading}
-          error={tableError(items)} pagination={items.pagination} selectedKey={selected?.id}
-          empty={{ title: state === null ? 'No instruction yet.' : `No ${INSTRUCTION_STATE_LABELS[state].toLowerCase()} instruction.`, action: state === null ? undefined : <Button size="sm" onClick={() => setParams({ state: null })}>Show all states</Button> }}
-        />
-      </RegisterCard>
-      <RegisterCard title="Exceptions" note="Unknown references, amount mismatches and events for finished instructions">
-        <StateChips label="Filter exceptions by state" chips={EXCEPTION_CHIPS} value={exceptionFilter} onChange={(next) => setParams({ exceptions: next })} />
-        <DataTable
-          key={exceptionFilter ?? 'open'} bare stackOnPhone caption="Payout exceptions" columns={exceptionColumns} rows={exceptions.rows} rowKey={(e) => e.id} loading={exceptions.loading}
-          error={tableError(exceptions)} pagination={exceptions.pagination}
-          empty={{ title: exceptionFilter === null ? 'No open exception.' : exceptionFilter === 'resolved' ? 'No resolved exception.' : 'No exception: every reported event matched an instruction.' }}
-        />
-      </RegisterCard>
+      {summary.data !== null && summary.data.providers.length === 0 && (
+        <EmptyState title="No payout provider is recorded yet" icon="account_balance"
+          action={can('settings.manage') ? <LinkButton href="/settings/integrations">Open integrations</LinkButton> : undefined}>
+          Record a payout provider in Integrations before reconciling payouts.
+        </EmptyState>
+      )}
+      {summary.data !== null && summary.data.providers.length > 0 && <ProviderTotals providers={summary.data.providers} markets={markets} />}
+      <div className="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden" data-testid="card">
+        <Tabs label="Reconciliation views" idPrefix="recon" tabs={tabs} selected={tab} onSelect={selectTab} />
+        <TabPanel idPrefix="recon" tabId={tab}>
+          {tab === 'instructions' && (
+            <section aria-label="Instructions">
+              <p className="px-space-md pb-space-xs font-caption text-caption text-secondary">Each payment sent to a provider, with what the provider reported.</p>
+              <StateChips label="Filter instructions by state" chips={INSTRUCTION_CHIPS} value={state} onChange={(next) => setParams({ state: next, item: null })} />
+              <DataTable
+                key={state ?? 'all'} bare caption="Payout instructions" columns={itemColumns} rows={items.rows} rowKey={(i) => i.id} loading={items.loading}
+                error={tableError(items)} pagination={items.pagination} selectedKey={selected?.id}
+                empty={{ title: state === null ? 'No instruction yet.' : `No ${INSTRUCTION_STATE_LABELS[state].toLowerCase()} instruction.`, action: state === null ? undefined : <Button size="sm" onClick={() => setParams({ state: null })}>Show all states</Button> }}
+              />
+            </section>
+          )}
+          {tab === 'exceptions' && (
+            <section aria-label="Exceptions">
+              <p className="px-space-md pb-space-xs font-caption text-caption text-secondary">Unknown references, amount mismatches and events for finished instructions.</p>
+              <StateChips label="Filter exceptions by state" chips={EXCEPTION_CHIPS} value={exceptionFilter} onChange={(next) => setParams({ exceptions: next })} />
+              <DataTable
+                key={exceptionFilter ?? 'open'} bare caption="Payout exceptions" columns={exceptionColumns} rows={exceptions.rows} rowKey={(e) => e.id} loading={exceptions.loading}
+                error={tableError(exceptions)} pagination={exceptions.pagination}
+                empty={{ title: exceptionFilter === null ? 'No open exception.' : exceptionFilter === 'resolved' ? 'No resolved exception.' : 'No exception: every reported event matched an instruction.' }}
+              />
+            </section>
+          )}
+        </TabPanel>
+      </div>
       {itemId !== null && (
         <ItemInspector item={selected} market={selected === undefined ? undefined : markets.get(selected.market_id)}
           provider={selected === undefined ? '—' : providerName(selected.provider_config_id)} onClose={() => setParams({ item: null })} />

@@ -16,7 +16,6 @@ import { requiredError } from '../../lib/validation'
 import { FormDialog } from '../admin/form-dialog'
 import { tableError, usePagedList } from '../admin/resource'
 import { CHECK_GRID, FIELDSET, LEGEND } from '../admin/ui'
-import { TableSection } from '../data/ui'
 import { effectiveText, PLANS_PATH, STATE_LABELS, versionPage } from './format'
 import type { PeriodsView, PlanSummary } from './types'
 import { NOTE } from './ui'
@@ -90,15 +89,30 @@ function openVersion(plan: PlanSummary): number | null {
   return plan.authoring_version?.version ?? plan.current_version?.version ?? null
 }
 
+/** What waits on whom, from the state of the version being authored (the list carries no gate counts). */
+function nextStep(plan: PlanSummary): string {
+  const authoring = plan.authoring_version
+  if (authoring === null) return plan.current_version === null ? 'No version yet' : 'Nothing in progress'
+  switch (authoring.state) {
+    case 'in_review': return 'Waiting for compliance approval'
+    case 'approved': return 'Ready to schedule'
+    case 'scheduled': return 'Scheduled'
+    default: return 'Being drafted'
+  }
+}
+
 const columns = (markets: readonly Market[] | null): readonly DataTableColumn<PlanSummary>[] => [
   {
     key: 'name', header: 'Plan', cell: (plan) => {
       const version = openVersion(plan)
-      return version === null ? plan.name : <Link className="text-primary hover:underline" href={versionPage(plan.id, version)}>{plan.name}</Link>
+      return (
+        <span className="flex flex-col">
+          {version === null ? <span>{plan.name}</span> : <Link className="text-primary hover:underline" href={versionPage(plan.id, version)}>{plan.name}</Link>}
+          <span className="font-caption text-caption text-secondary font-normal">{plan.calendars.map((c) => `${c.name} (${c.market_code})`).join(', ')}</span>
+        </span>
+      )
     },
   },
-  { key: 'markets', header: 'Markets', cell: (plan) => <span className="font-data-mono-sm text-data-mono-sm">{plan.markets.map((m) => m.code).join(', ')}</span> },
-  { key: 'calendars', header: 'Calendars', cell: (plan) => plan.calendars.map((c) => `${c.name} (${c.market_code})`).join(', ') },
   {
     key: 'current', header: 'In force', cell: (plan) => plan.current_version === null ? 'None' : (
       <span className="flex flex-col">
@@ -108,20 +122,24 @@ const columns = (markets: readonly Market[] | null): readonly DataTableColumn<Pl
     ),
   },
   {
-    key: 'authoring', header: 'Being authored', cell: (plan) => plan.authoring_version === null ? 'None' : (
+    key: 'authoring', header: 'In progress', cell: (plan) => plan.authoring_version === null ? 'None' : (
       <span className="flex flex-wrap items-center gap-space-xs">
         <Link className="text-primary hover:underline" href={versionPage(plan.id, plan.authoring_version.version)}>Version {plan.authoring_version.version}</Link>
         <StatusBadge state={plan.authoring_version.state} label={STATE_LABELS[plan.authoring_version.state]} />
       </span>
     ),
   },
+  { key: 'next', header: 'Next step', cell: (plan) => nextStep(plan) },
 ]
 
-function PlansTable({ marketId, markets }: { readonly marketId: string; readonly markets: readonly Market[] | null }) {
+function PlansTable({ marketId, markets, canCreate }: { readonly marketId: string; readonly markets: readonly Market[] | null; readonly canCreate: boolean }) {
   const list = usePagedList<PlanSummary>(PLANS_PATH, { market_id: marketId === '' ? undefined : marketId })
+  const empty = marketId === ''
+    ? { title: 'No plan yet', icon: 'rule_folder', description: 'A plan holds the rules that turn orders into commissions. Create one with New plan, add rules, simulate it, then submit it for review.' }
+    : { title: 'No plan covers this market', icon: 'rule_folder', description: 'Choose another market, or show all markets.' }
   return (
     <DataTable caption="Plans" columns={columns(markets)} rows={list.rows} rowKey={(plan) => plan.id} loading={list.loading} error={tableError(list)}
-      empty={{ title: marketId === '' ? 'No plan yet. Create one to start a first version.' : 'No plan covers this market.' }} pagination={list.pagination} bare />
+      empty={marketId === '' && !canCreate ? { ...empty, description: <>{empty.description} Ask a plan administrator to create the first plan.</> } : empty} pagination={list.pagination} />
   )
 }
 
@@ -135,20 +153,20 @@ export function PlansList() {
   const [creating, setCreating] = useState(false)
   const marketId = params.get('market') ?? ''
   const canCreate = can('plan.edit') && can('period.read') && !readOnly && markets.data !== null
-  const filter = (
-    <Select label="Market" value={marketId} options={[{ value: '', label: 'All markets' }, ...(markets.data ?? []).map((m) => ({ value: m.id, label: `${m.name} (${m.code})` }))]}
-      onChange={(event) => router.replace(event.target.value === '' ? pathname : `${pathname}?market=${event.target.value}`)} />
-  )
   return (
     <>
       <PageHeader
         title="Plans"
-        summary="Compensation plans by market, with the version in force and the version being authored."
+        summary="Compensation plans by market, with the version in force and the version being authored. Open a plan to edit its draft, simulate it or follow its approval."
         actions={canCreate ? <Button variant="primary" icon="add" data-testid="primary-action" onClick={() => setCreating(true)}>New plan</Button> : undefined}
       />
-      <TableSection title="Plans" summary="Open a plan to edit its draft, simulate it or follow its approval." controls={filter} first>
-        <PlansTable key={marketId} marketId={marketId} markets={markets.data} />
-      </TableSection>
+      {(markets.data?.length ?? 0) > 1 && (
+        <div className="max-w-xs">
+          <Select label="Market" value={marketId} options={[{ value: '', label: 'All markets' }, ...(markets.data ?? []).map((m) => ({ value: m.id, label: `${m.name} (${m.code})` }))]}
+            onChange={(event) => router.replace(event.target.value === '' ? pathname : `${pathname}?market=${event.target.value}`)} />
+        </div>
+      )}
+      <PlansTable key={marketId} marketId={marketId} markets={markets.data} canCreate={canCreate} />
       {creating && markets.data !== null && <NewPlanDialog markets={markets.data} onClose={() => setCreating(false)} />}
     </>
   )

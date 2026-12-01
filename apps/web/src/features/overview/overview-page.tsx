@@ -3,9 +3,11 @@
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Banner } from '../../components/banner'
+import { LinkButton } from '../../components/button'
 import { ChartCard, Legend } from '../../components/charts'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
 import { Select } from '../../components/form-field'
+import { Disclosure } from '../../components/disclosure'
 import { KpiCard } from '../../components/kpi-card'
 import { PageHeader } from '../../components/page-header'
 import { StatusBadge } from '../../components/status-badge'
@@ -114,7 +116,43 @@ function Trend({ data, row, name, short }: {
   )
 }
 
-function MarketTable({ rows, name }: { readonly rows: readonly ExecutiveRow[]; readonly name: (row: ExecutiveRow) => string }) {
+/**
+ * The default view: one card per market in scope with the figures of its latest finished period and the state of its
+ * order sync. Nothing is summed across markets (their currencies differ); a card opens that market's five figures and trend.
+ */
+function MarketCards({ rows, name, href }: { readonly rows: readonly ExecutiveRow[]; readonly name: (row: ExecutiveRow) => string; readonly href: (row: ExecutiveRow) => string }) {
+  return (
+    <section aria-labelledby="market-cards-title" className="flex flex-col gap-space-sm">
+      <h2 id="market-cards-title" className="font-section-heading text-section-heading text-on-surface">Latest finished period per market</h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md" data-testid="market-cards">
+        {rows.map((row) => {
+          const money = { currency: row.market.currency, minor_unit: row.market.minor_unit }
+          const headingId = `market-${row.market.id}`
+          return (
+            <section key={row.market.id} aria-labelledby={headingId} className={CARD}>
+              <div className="flex items-start justify-between gap-space-sm">
+                <div className="min-w-0">
+                  <h3 id={headingId} className="font-section-heading text-section-heading text-on-surface">{row.market.code}</h3>
+                  <p className="font-caption text-caption text-secondary">{name(row)} · {PERIOD_STATE_LABELS[row.period.state as keyof typeof PERIOD_STATE_LABELS] ?? row.period.state}</p>
+                </div>
+                {row.partial ? <StatusBadge state="behind" label="Order sync behind" /> : <StatusBadge state="healthy" label="Order sync current" />}
+              </div>
+              <dl className="grid grid-cols-2 gap-space-sm">
+                <div><dt className="font-caption text-caption text-secondary">Net sales</dt><dd className={`${MONO} text-on-surface font-semibold`}>{marketMoney(row.net_sales_minor, money)}</dd></div>
+                <div><dt className="font-caption text-caption text-secondary">Commission paid</dt><dd className={`${MONO} text-on-surface font-semibold`}>{row.payout_minor === null ? '—' : marketMoney(row.payout_minor, money)}</dd></div>
+                <div><dt className="font-caption text-caption text-secondary">Payout share of sales</dt><dd className={`${MONO} text-on-surface font-semibold`}>{percent(row.payout_share_pct) ?? '—'}</dd></div>
+                <div><dt className="font-caption text-caption text-secondary">Active earners</dt><dd className={`${MONO} text-on-surface font-semibold`}>{row.active_earners.toLocaleString()}</dd></div>
+              </dl>
+              <div><LinkButton size="sm" href={href(row)} aria-label={`Open the figures of ${row.market.code}`}>{`Open ${row.market.code}`}</LinkButton></div>
+            </section>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function MarketTable({ rows, name, plain = false }: { readonly rows: readonly ExecutiveRow[]; readonly name: (row: ExecutiveRow) => string; readonly plain?: boolean }) {
   const money = (row: ExecutiveRow) => ({ currency: row.market.currency, minor_unit: row.market.minor_unit })
   const columns: readonly DataTableColumn<ExecutiveRow>[] = [
     { key: 'market', header: 'Market', cell: (row) => <span className={`${MONO} px-1.5 py-0.5 bg-surface-container rounded text-secondary`}>{row.market.code}</span> },
@@ -131,7 +169,7 @@ function MarketTable({ rows, name }: { readonly rows: readonly ExecutiveRow[]; r
     { key: 'sync', header: 'Order sync', cell: (row) => (row.partial ? <StatusBadge state="behind" /> : <StatusBadge state="healthy" label="Current" />) },
   ]
   return (
-    <section className={CARD} aria-labelledby="markets-title">
+    <section className={plain ? 'flex flex-col gap-space-sm' : CARD} aria-labelledby="markets-title">
       <div>
         <h2 id="markets-title" className="font-section-heading text-section-heading text-on-surface">Markets</h2>
         <p className="font-body-sm text-body-sm text-secondary">{countLabel(rows.length, 'market')} with a finished period: each row shows the figures of the period named.</p>
@@ -153,7 +191,9 @@ export function OverviewPage() {
   const scope = marketScope(me, 'dashboard.exec')
   const readable = (markets.data ?? []).filter((market) => inScope(scope, market.id))
   const marketParam = params.get('market')
-  const marketId = marketParam !== null && isUuid(marketParam) ? marketParam : null
+  // One market in scope has nothing to choose: it is the market, so its five figures and trend are the first thing shown.
+  const lone = readable.length === 1 ? readable[0] : undefined
+  const marketId = marketParam !== null && isUuid(marketParam) ? marketParam : lone?.id ?? null
   const calendars = (periods.data?.calendars ?? []).filter((calendar) => calendar.market.id === marketId)
   const finished = (periods.data?.periods ?? []).filter((period) => isFinished(period.state) && calendars.some((calendar) => calendar.id === period.calendar_id))
   const periodParam = params.get('period')
@@ -178,14 +218,16 @@ export function OverviewPage() {
   // The linked period while it is not in the loaded list, named from the answer once it is in.
   const linked = periodId === null || finished.some((period) => period.id === periodId) ? []
     : [{ value: periodId, label: only?.period.id === periodId ? nameOf(only.period, only.calendar_id) : 'Period from the link' }]
-  const filters = (
+  const filters = (readable.length > 1 || (marketId !== null && finished.length > 0)) && (
     <div className="flex flex-wrap items-end gap-space-sm" data-testid="filters">
-      <div className="w-56">
-        <Select label="Market" value={marketId ?? ''} options={[{ value: '', label: 'All markets in scope' }, ...readable.map((market) => ({ value: market.id, label: marketName(market) }))]}
-          onChange={(event) => update({ market: event.target.value, period: null })} />
-      </div>
+      {readable.length > 1 && (
+        <div className="w-full sm:w-56">
+          <Select label="Market" value={marketId ?? ''} options={[{ value: '', label: 'All markets in scope' }, ...readable.map((market) => ({ value: market.id, label: marketName(market) }))]}
+            onChange={(event) => update({ market: event.target.value, period: null })} />
+        </div>
+      )}
       {marketId !== null && finished.length > 0 && (
-        <div className="w-64">
+        <div className="w-full sm:w-64">
           <Select label="Period" value={periodId ?? ''}
             options={[{ value: '', label: 'Latest finished period' }, ...linked, ...finished.map((period) => ({ value: period.id, label: nameOf(period, period.calendar_id) }))]}
             onChange={(event) => update({ period: event.target.value })} />
@@ -193,13 +235,14 @@ export function OverviewPage() {
       )}
     </div>
   )
+  const marketLink = (row: ExecutiveRow) => `${pathname}?market=${row.market.id}`
   return (
     <div className="flex flex-col gap-space-md">
       <PageHeader
         title="Executive overview"
         summary="Committed figures only: for each market in your scope, its latest finished period or the period you choose. Open a figure's definition to see what it counts."
-        actions={filters}
       />
+      {filters}
       {dashboard.error !== null && <LoadFailure error={dashboard.error} onRetry={dashboard.reload} section />}
       {dashboard.loading && <LoadingState label="Loading the overview" />}
       {dashboard.data !== null && rows.length === 0 && (
@@ -209,13 +252,15 @@ export function OverviewPage() {
         <>
           <PartialBanner rows={rows} definition={definitions.get('partial')} />
           {only === undefined
-            ? <p className="font-body-sm text-body-sm text-secondary">Choose a market to see its figures with their definitions and its last finished periods. Each market&apos;s figures are in the table.</p>
+            ? <MarketCards rows={rows} name={(row) => nameOf(row.period, row.calendar_id)} href={marketLink} />
             : <Kpis row={only} definitions={definitions} />}
           {/* Full width, one under the other: the eight-column Markets table never fits beside the trend (BUG-127). */}
           {only !== undefined && dashboard.data?.trend !== undefined && (
             <Trend data={dashboard.data.trend} row={only} name={(period) => nameOf(period, only.calendar_id)} short={(period) => shortOf(period, only.calendar_id)} />
           )}
-          <MarketTable rows={rows} name={(row) => nameOf(row.period, row.calendar_id)} />
+          {only === undefined
+            ? <Disclosure summary="All figures as a table" meta={countLabel(rows.length, 'market')}><MarketTable rows={rows} name={(row) => nameOf(row.period, row.calendar_id)} plain /></Disclosure>
+            : <MarketTable rows={rows} name={(row) => nameOf(row.period, row.calendar_id)} />}
         </>
       )}
     </div>

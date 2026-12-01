@@ -102,6 +102,27 @@ describe('PlansList (SC-04 list)', () => {
     expect(screen.queryByRole('button', { name: 'New plan' })).toBeNull()
   })
 
+  it('says what the first plan is for when there is none, and who to ask without plan.edit', async () => {
+    const none = fetchByRoute({ 'GET /v1/plans': () => ok([]), 'GET /v1/markets': () => ok([MARKET]) })
+    const first = renderAs(READER, <PlansList />, none)
+    expect(await screen.findByText('No plan yet')).toBeTruthy()
+    expect(screen.getByText(/A plan holds the rules that turn orders into commissions\./)).toBeTruthy()
+    expect(screen.getByText(/Ask a plan administrator to create the first plan\./)).toBeTruthy()
+    first.unmount()
+    renderAs(PLANNER, <PlansList />, none)
+    expect(await screen.findByText('No plan yet')).toBeTruthy()
+    expect(screen.queryByText(/Ask a plan administrator/)).toBeNull()
+    // The h1 is the only "Plans" heading: no card heading repeats it.
+    expect(screen.getAllByRole('heading', { name: 'Plans' })).toHaveLength(1)
+  })
+
+  it('names the next step of the version in progress, from its state', async () => {
+    const inReview = { ...plan(), versions: undefined, authoring_version: { id: 'v2', version: 2, state: 'in_review' as const } }
+    renderAs(READER, <PlansList />, fetchByRoute({ 'GET /v1/plans': () => ok([inReview]), 'GET /v1/markets': () => ok([MARKET]) }))
+    expect(await screen.findByText('Waiting for compliance approval')).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'In progress' })).toBeTruthy()
+  })
+
   it('creates a plan with markets and free calendars, then opens version 1', async () => {
     const user = userEvent.setup()
     const fetchMock = fetchByRoute({
@@ -193,14 +214,21 @@ describe('VersionPage (SC-04)', () => {
     expect(callsTo(fetchMock, 'PUT', `${VERSION_PATH}/rules/unilevel`)).toHaveLength(0)
   })
 
-  it('loads no period list with the page; the simulated total is the newest completed simulation of the version', async () => {
+  it('loads no period list with the page; the simulated total, on the Simulations tab, is the newest completed simulation of the version', async () => {
     const view = version({ simulations: [{ ...VERSION_SIMULATION, id: 'newer', state: 'running', finished_at: null }, VERSION_SIMULATION] })
     const fetchMock = routes(view, { [`GET /v1/simulations/${SIM_ID}`]: () => ok(simulation()) })
+    const first = renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, fetchMock)
+    await screen.findByRole('heading', { name: 'Personal volume' })
+    // The header no longer carries four KPI cards: nothing about simulations is fetched until its tab is opened.
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(callsTo(fetchMock, 'GET', `/v1/simulations/${SIM_ID}`)).toHaveLength(0)
+    first.unmount()
+    navigation.search = 'tab=simulations'
     renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, fetchMock)
     const kpis = await screen.findByTestId('kpis')
     expect(await within(kpis).findByText('47.00 EUR')).toBeTruthy()
+    expect(within(kpis).getByText('Simulated payout total')).toBeTruthy()
     expect(callsTo(fetchMock, 'GET', '/v1/periods')).toHaveLength(0)
-    expect(callsTo(fetchMock, 'GET', '/v1/simulations')).toHaveLength(0)
   })
 
   it('lists the ended periods of each plan calendar for a new simulation', async () => {
@@ -293,9 +321,97 @@ describe('VersionPage (SC-04)', () => {
     const user = userEvent.setup()
     const fetchMock = routes(version(), { [`DELETE ${VERSION_PATH}/rules/unilevel`]: () => noContent() })
     renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Delete rule unilevel' }))
+    // Delete sits in the rule's "More actions" menu, not as a red button on every row.
+    expect(screen.queryByRole('button', { name: 'Delete rule unilevel' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'More actions for unilevel' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete rule unilevel' }))
     await user.click(within(screen.getByRole('dialog', { name: 'Delete rule unilevel' })).getByRole('button', { name: 'Delete rule' }))
     expect(await screen.findByText('Rule unilevel deleted.')).toBeTruthy()
     expect(headerOf(callsTo(fetchMock, 'DELETE', `${VERSION_PATH}/rules/unilevel`)[0]![1], 'If-Match')).toBe('"3"')
+  })
+})
+
+describe('VersionPage structure (VER1 to VER4, VER7)', () => {
+  const failing = version({
+    validation: { ok: false, errors: [{ rule_key: 'unilevel', code: 'UNKNOWN_REFERENCE', path: 'measure', message: 'unknown measure gv' }] },
+    goldens: [
+      { id: 'g1', name: 'Basic', calendar_id: CAL.id, covers: [], last_result: { status: 'pass', mismatches: [], error: null }, last_run_at: '2026-11-17T10:00:00.000Z' },
+      { id: 'g2', name: 'Cap', calendar_id: CAL.id, covers: [], last_result: { status: 'fail', mismatches: [], error: null }, last_run_at: '2026-11-17T10:00:00.000Z' },
+    ],
+    uncovered_extension_rules: ['leg_balance'],
+    guardrails: { decisions: [], outstanding: [{ decision_id: 'd1', rule_id: 'r1', outcome: 'warned', reason: 'needs acknowledgement' }] },
+    gates: { validation: false, crediting_event: true, goldens: false, coverage: false, guardrails: false, simulation: false, transitions: true },
+  })
+
+  it('lists the gates once with their counts and where to fix them, and sums them in the header and the bar', async () => {
+    renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, routes(failing))
+    const list = await screen.findByRole('list', { name: 'Checks before submission and scheduling' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(7)
+    expect(within(list).getByText('1 error')).toBeTruthy()
+    expect(within(list).getByText('1 of 2 fails')).toBeTruthy()
+    expect(within(list).getByText('leg_balance has no golden case')).toBeTruthy()
+    expect(within(list).getByText('1 open')).toBeTruthy()
+    expect(within(list).getByRole('link', { name: 'Open guardrails' }).getAttribute('href')).toBe(`/plans/${PLAN_ID}/versions/1?tab=guardrails`)
+    // Five of the seven are open: the header and the approval bar say so in one phrase, with no second list or warning banner.
+    expect(screen.getByText('5 checks open before this version can be submitted.')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('5 checks open')).toBeTruthy()
+    expect(screen.queryByText(/The draft has validation errors, so it cannot be simulated/)).toBeNull()
+    expect(screen.queryByTestId('kpis')).toBeNull()
+  })
+
+  it('says all checks pass when they do, and keeps the draft fields closed behind one line of facts', async () => {
+    const passing = version({ gates: { validation: true, crediting_event: true, goldens: true, coverage: true, guardrails: true, simulation: true, transitions: true } })
+    renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, routes(passing))
+    expect(await screen.findByText('All checks pass. Submit it for review.')).toBeTruthy()
+    const fields = document.getElementById('draft-fields') as HTMLDetailsElement
+    expect(fields.open).toBe(false)
+    expect(fields.querySelector('summary')!.textContent).toContain('Crediting event When paid')
+    expect(document.getElementById('gates') as HTMLDetailsElement).toHaveProperty('open', false)
+  })
+
+  it('opens the draft fields when the crediting event is missing, because a gate needs it', async () => {
+    renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, routes(version({ crediting_event: null, gates: { ...version().gates, crediting_event: false } })))
+    await screen.findByRole('form', { name: 'Draft fields' })
+    expect((document.getElementById('draft-fields') as HTMLDetailsElement).open).toBe(true)
+    expect(screen.getByRole('link', { name: 'Choose it in the draft fields' }).getAttribute('href')).toBe('#draft-fields')
+  })
+
+  it('closes passes of a large plan unless they hold an error, and finds a rule by its key, kind or wording', async () => {
+    const user = userEvent.setup()
+    const many = Array.from({ length: 8 }, (_, index) => rule({ rule_key: `pv_${index}`, ordinal: index }))
+    const view = version({
+      rules: [...many, rule({ rule_key: 'unilevel', kind: 'pay.percent_by_level', pass: '4', rendering: 'Pays 8 % of pv on sponsor levels 1–2' }), rule({ rule_key: 'rank_bonus', kind: 'pay.flat', pass: '4', rendering: 'Pays 50 EUR at Silver' })],
+      validation: { ok: false, errors: [{ rule_key: 'unilevel', code: 'X', path: 'measure', message: 'unknown measure gv' }] },
+    })
+    renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, routes(view))
+    const bonuses = (await screen.findByRole('heading', { name: 'Bonuses' })).closest('details') as HTMLDetailsElement
+    const volume = screen.getByRole('heading', { name: 'Personal volume' }).closest('details') as HTMLDetailsElement
+    expect(bonuses.open).toBe(true) // it holds an error
+    expect(volume.open).toBe(false) // 8 plain rules in a plan of 10
+    expect(within(bonuses).getByText(/· 1 error/)).toBeTruthy()
+    // The pass index names each pass with its rule count.
+    const index = screen.getByRole('navigation', { name: 'Passes of this version' })
+    expect(within(index).getByRole('link', { name: /Personal volume \(8\)/ }).getAttribute('href')).toBe('#pass-1')
+    await user.type(screen.getByLabelText('Find a rule'), 'silver')
+    expect(await screen.findByText('1 rule of 10')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Personal volume' })).toBeNull()
+    expect((screen.getByRole('heading', { name: 'Bonuses' }).closest('details') as HTMLDetailsElement).open).toBe(true)
+    await user.clear(screen.getByLabelText('Find a rule'))
+    await user.type(screen.getByLabelText('Find a rule'), 'zzz')
+    expect(await screen.findByText(/No rule matches “zzz”/)).toBeTruthy()
+  })
+
+  it('groups the kinds of the rule drawer and keeps calendar and ordinal under Advanced', async () => {
+    const user = userEvent.setup()
+    renderAs(PLANNER, <VersionPage planId={PLAN_ID} version={1} />, routes(version()))
+    await user.click(await screen.findByRole('button', { name: 'Add rule' }))
+    const drawer = screen.getByRole('dialog', { name: 'Add rule' })
+    const groups = Array.from(within(drawer).getByLabelText('Kind').querySelectorAll('optgroup')).map((group) => group.label)
+    expect(groups).toEqual(['Measures', 'Ranks and state', 'Bonuses', 'Limits', 'Genealogy'])
+    expect(within(within(drawer).getByLabelText('Kind') as HTMLElement).queryByRole('option', { name: 'Cap' })).toBeNull() // caps and pools have their own form
+    const advanced = within(drawer).getByText('Advanced').closest('details') as HTMLDetailsElement
+    expect(advanced.open).toBe(false)
+    expect(within(advanced).getByLabelText('Ordinal')).toBeTruthy()
+    expect(within(drawer).getByRole('button', { name: 'Format JSON' })).toBeTruthy()
   })
 })

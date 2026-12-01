@@ -3,12 +3,13 @@
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Icon } from '../../components/icon'
-import { KpiCard } from '../../components/kpi-card'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
 import { PageHeader } from '../../components/page-header'
 import { Select } from '../../components/form-field'
 import { EmptyState, LoadingState, NotAvailable } from '../../components/states'
 import { TabPanel, Tabs } from '../../components/tabs'
 import { MARKETS_PATH, marketName, type Market } from '../../lib/markets'
+import { readRemembered, remember } from '../../lib/remembered-choice'
 import { useSession } from '../../lib/session'
 import { useResource } from '../../lib/use-resource'
 import { isUuid } from '../admin/format'
@@ -25,6 +26,8 @@ import { ReceivablesTab } from './receivables-tab'
 import type { LedgerSummary } from './types'
 
 const ID_PREFIX = 'ledger'
+/** The market looked at last, kept in this browser so the page opens on it (the URL still wins). */
+const MARKET_CHOICE = 'ledger.market'
 const PERIOD_LIMIT = 200
 /**
  * URL keys of the journal list's state: an opening without any of them gets the user's default view. A link naming a
@@ -69,36 +72,21 @@ function useMarketPeriods(marketId: string | null): readonly PeriodChoice[] {
   })
 }
 
-/** sc_33 accounting invariant banner: debits = credits over every posting of the market. */
+/**
+ * sc_33 accounting invariant: debits = credits over every posting of the market, as one line of the page (a heading with
+ * the equation and the entry count). It is a quiet line while it holds; it turns into a danger surface only when it does not.
+ */
 function InvariantBanner({ summary, money }: { readonly summary: LedgerSummary; readonly money: Money }) {
   const debits = sumMinor(summary.by_type.map((row) => row.debit_minor))
   const credits = sumMinor(summary.by_type.map((row) => row.credit_minor))
   return (
-    <section className="rounded-xl bg-surface-container-low p-space-md shadow-sm" aria-labelledby="invariant-title" data-testid="invariant">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-space-md">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <Icon name={summary.balanced ? 'check_circle' : 'error'} size={20} className={summary.balanced ? 'text-tertiary' : 'text-error'} />
-            <h2 id="invariant-title" className={`font-section-heading text-section-heading font-bold tracking-tight ${summary.balanced ? 'text-tertiary' : 'text-error'}`}>
-              {summary.balanced ? 'Balanced: debits = credits' : 'Not balanced: debits and credits differ'}
-            </h2>
-          </div>
-          <p className={`${MONO} text-on-surface tracking-tight bg-surface-container-lowest/80 px-space-sm py-1.5 rounded inline-block break-words`}>
-            Debits {marketMoney(debits, money)} {summary.balanced ? '=' : '≠'} Credits {marketMoney(credits, money)}
-          </p>
-        </div>
-        <div className="flex items-center gap-space-lg shrink-0">
-          <div className="space-y-0.5">
-            <div className="font-caption text-caption text-secondary uppercase tracking-wider">Journal entries</div>
-            <div className={`${MONO} text-on-surface font-bold`}>{summary.entry_count.toLocaleString()}</div>
-          </div>
-          <div className="h-8 w-px bg-outline-variant" />
-          <div className="space-y-0.5">
-            <div className="font-caption text-caption text-secondary uppercase tracking-wider">Entries</div>
-            <div className="font-caption text-caption text-on-surface-variant font-semibold">Append-only</div>
-          </div>
-        </div>
-      </div>
+    <section className={`rounded-lg px-space-md py-space-sm flex flex-wrap items-center gap-x-space-md gap-y-space-xs ${summary.balanced ? 'bg-surface-container-low' : 'bg-error-container/30 border border-error/40'}`} aria-labelledby="invariant-title" data-testid="invariant">
+      <h2 id="invariant-title" className={`flex items-center gap-2 font-section-heading text-section-heading font-bold tracking-tight ${summary.balanced ? 'text-tertiary' : 'text-error'}`}>
+        <Icon name={summary.balanced ? 'check_circle' : 'error'} size={20} />
+        {summary.balanced ? 'Balanced: debits = credits' : 'Not balanced: debits and credits differ'}
+      </h2>
+      <p className={`${MONO} text-on-surface break-words`}>Debits {marketMoney(debits, money)} {summary.balanced ? '=' : '≠'} Credits {marketMoney(credits, money)}</p>
+      <p className="font-body-sm text-body-sm text-secondary sm:ml-auto">{summary.entry_count.toLocaleString()} journal {summary.entry_count === 1 ? 'entry' : 'entries'}</p>
     </section>
   )
 }
@@ -109,20 +97,20 @@ function FinanceKpis({ marketId, money }: { readonly marketId: string; readonly 
   if (finance.error !== null) return <LoadFailure error={finance.error} onRetry={finance.reload} section />
   const data = finance.data
   const definitions = definitionsOf(finance.meta)
-  const card = (label: string, icon: string, key: string, minor: string | undefined, detail?: string) => (
-    <KpiCard label={label} icon={icon} value={minor === undefined ? null : marketMoney(minor, money)} detail={detail}>
-      <DefinitionPopover definition={definitions.get(key)} />
-    </KpiCard>
+  // Each figure keeps its definition: the popover sits with the figure's own line.
+  const stat = (label: string, key: string, minor: string | undefined, detail?: string) => (
+    <KpiStat label={label} value={minor === undefined ? null : marketMoney(minor, money)}
+      detail={<>{detail}{detail === undefined ? '' : ' '}<DefinitionPopover definition={definitions.get(key)} /></>} />
   )
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-space-md" data-testid="kpis" aria-busy={data === null || undefined}>
-      {card('Payables', 'payments', 'payables_minor', data?.payables_minor)}
-      {card('In transit', 'local_shipping', 'in_transit_minor', data?.in_transit_minor)}
-      {card('Receivables', 'trending_down', 'receivables_minor', data?.receivables_minor)}
-      {card('Withholding', 'account_balance', 'withholding_minor', data?.withholding_minor)}
-      {card('Failed payouts', 'error', 'failed_payouts', data?.failed_payouts.amount_minor,
+    <KpiStrip>
+      {stat('Payables', 'payables_minor', data?.payables_minor)}
+      {stat('In transit', 'in_transit_minor', data?.in_transit_minor)}
+      {stat('Receivables', 'receivables_minor', data?.receivables_minor)}
+      {stat('Withholding', 'withholding_minor', data?.withholding_minor)}
+      {stat('Failed payouts', 'failed_payouts', data?.failed_payouts.amount_minor,
         data === null ? undefined : `${data.failed_payouts.count.toLocaleString()} ${data.failed_payouts.count === 1 ? 'payout' : 'payouts'} not retried`)}
-    </div>
+    </KpiStrip>
   )
 }
 
@@ -139,13 +127,16 @@ export function LedgerPage() {
   const requested = params.get('market')
   const market = readable?.find((candidate) => candidate.id === requested)
   const first = readable?.[0]?.id
-  // No (or an unknown) market in the URL: show the first, so the URL always names the market shown.
+  // No (or an unknown) market in the URL: the one used last, else the first live one (a draft market has no ledger), else the first.
+  const readableKey = readable?.map((candidate) => candidate.id).join(',')
   useEffect(() => {
-    if (market !== undefined || first === undefined) return
+    if (market !== undefined || first === undefined || readable === undefined) return
+    const chosen = readRemembered(MARKET_CHOICE, readable.map((candidate) => candidate.id)) ?? readable.find((candidate) => candidate.state === 'live')?.id ?? first
     const next = new URLSearchParams(params)
-    next.set('market', first)
+    next.set('market', chosen)
     router.replace(`${pathname}?${next.toString()}`)
-  }, [market, first, params, pathname, router])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- readable is compared by its ids
+  }, [market, first, readableKey, params, pathname, router])
   const marketId = market?.id ?? null
   const summary = useResource<LedgerSummary>(marketId === null ? null : '/v1/ledger/summary', { market_id: marketId ?? undefined })
   const periods = useMarketPeriods(marketId)
@@ -177,7 +168,7 @@ export function LedgerPage() {
     { id: 'journal', label: 'Journal entries' },
     { id: 'accounts', label: 'Accounts' },
     { id: 'receivables', label: 'Receivables' },
-    { id: 'mapping', label: 'Chart of accounts mapping' },
+    { id: 'mapping', label: 'GL mapping' },
     ...(can('ledger.export') ? [{ id: 'exports', label: 'Exports' }] : []),
   ]
   const tab = tabs.find((candidate) => candidate.id === params.get('tab'))?.id ?? 'journal'
@@ -193,9 +184,12 @@ export function LedgerPage() {
         title="Ledger and exports"
         summary="Double-entry obligations of each market: every committed run, payout and write-off posts one balanced journal entry. Balances are summed from the postings."
         actions={(
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <Select label="Market" value={market.id} options={readable.map((candidate) => ({ value: candidate.id, label: marketName(candidate) }))}
-              onChange={(event) => router.replace(`${pathname}?market=${event.target.value}${tab === 'journal' ? '' : `&tab=${tab}`}`)} />
+              onChange={(event) => {
+                remember(MARKET_CHOICE, event.target.value)
+                router.replace(`${pathname}?market=${event.target.value}${tab === 'journal' ? '' : `&tab=${tab}`}`)
+              }} />
           </div>
         )}
       />
@@ -204,7 +198,7 @@ export function LedgerPage() {
       {summary.data !== null && <InvariantBanner summary={summary.data} money={money} />}
       <FinanceKpis key={market.id} marketId={market.id} money={money} />
       <div className="bg-surface-container-lowest rounded-xl shadow-sm min-w-0">
-        <Tabs label="Ledger views" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={(id) => update({ tab: id === 'journal' ? null : id, entry: null, account: null })} />
+        <Tabs label="Ledger views" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={(id) => update({ tab: id === 'journal' ? null : id, entry: null, account: null })} phoneSelect />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
           <div className="p-space-md flex flex-col gap-space-md">
             {tab === 'journal' && <JournalTab key={market.id} {...props} entryId={valid('entry')} />}

@@ -284,8 +284,7 @@ describe('LateQueuePage (SC-32)', () => {
       },
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    await vi.waitFor(() => expect(kpis.textContent).toContain('Pending late items2'))
+    expect(await screen.findByText(/2 late items wait for a decision/)).toBeTruthy()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-2' }))
     await userEvent.click(screen.getByRole('button', { name: 'Accept proposed handling' }))
@@ -353,15 +352,48 @@ describe('LateQueuePage (SC-32)', () => {
     expect(callsTo(fetchMock, 'GET', '/v1/orders/o-l1')).toHaveLength(1) // each order is looked up once
   })
 
-  it('says the KPI counts cover all markets in scope when a market is chosen', async () => {
+  it('says the counts cover all markets in scope when a market is chosen', async () => {
     navigation.search = 'market_id=m1'
     const fetchMock = fetchByRoute({
       'GET /v1/markets': () => ok([MARKET]),
       'GET /v1/late-transactions': () => json(200, { data: [], meta: { next_cursor: null, counts: { pending: 3, decided_30d: 0 } } }),
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    await vi.waitFor(() => expect(kpis.textContent).toContain('not yet decided (all markets in your scope)'))
+    expect(await screen.findByText('3 late items wait for a decision · 0 decided in the last 30 days (all markets in your scope)')).toBeTruthy()
+    expect(screen.queryByTestId('kpis')).toBeNull() // the two cards are one sentence now
+  })
+
+  it('opens the diagnostic as a labelled panel and says so, then closes it with Escape and gives focus back', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/late-transactions': () => json(200, { data: [item('l1', 'ORD-1')], meta: { next_cursor: null, counts: { pending: 1, decided_30d: 0 } } }),
+      'GET /v1/orders/o-l1': () => ok({ ...ORDER, id: 'o-l1' }),
+    })
+    renderAs(ANALYST, <LateQueuePage />, fetchMock)
+    const diagnose = await screen.findByRole('button', { name: 'Diagnose ORD-1' })
+    expect(screen.queryByRole('dialog', { name: 'Item diagnostic' })).toBeNull()
+    await userEvent.click(diagnose)
+    // Below xl the panel is a drawer: choosing a row visibly opens something and moves focus into it.
+    const panel = await screen.findByRole('dialog', { name: 'Item diagnostic' })
+    expect(within(panel).getByTestId('diagnostic')).toBeTruthy()
+    expect(screen.getByText('Diagnostic of order ORD-1 opened')).toBeTruthy()
+    // A browser focuses the first control of a modal dialog (its close button); jsdom does not, so do it here.
+    within(panel).getByRole('button', { name: 'Close panel' }).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Item diagnostic' })).toBeNull()
+    expect(document.activeElement).toBe(diagnose)
+  })
+
+  it('switches the state with a segmented control that the arrow keys move', async () => {
+    renderAs(ANALYST, <LateQueuePage />, fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/late-transactions': () => json(200, { data: [], meta: { next_cursor: null, counts: { pending: 0, decided_30d: 0 } } }),
+    }))
+    const pending = await screen.findByRole('radio', { name: 'Pending' })
+    expect(pending.getAttribute('aria-checked')).toBe('true')
+    pending.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/orders?state=decided')
   })
 
   it('raises one item as a restatement from its diagnostic, and shows a refusal', async () => {
@@ -405,7 +437,7 @@ describe('LateQueuePage (SC-32)', () => {
       'GET /v1/orders/o-l3': () => ok({ ...ORDER, id: 'o-l3' }),
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    expect((screen.getByLabelText('State') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Consumed')
+    expect(screen.getByRole('radio', { name: 'Consumed' }).getAttribute('aria-checked')).toBe('true')
     const link = await screen.findByRole('link', { name: 'run-9' })
     expect(link.getAttribute('href')).toBe('/periods/per2/runs/run-9/review')
   })

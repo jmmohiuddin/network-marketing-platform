@@ -9,11 +9,11 @@ import { periodName } from './format'
 import { PeriodsPage } from './periods-page'
 import type { Calendar, CloseCheck, PeriodRow } from './types'
 
-const navigation = vi.hoisted(() => ({ router: { replace: vi.fn(), push: vi.fn() } }))
+const navigation = vi.hoisted(() => ({ search: 'calendar=00000000-0000-4000-8000-0000000ca1e0', router: { replace: vi.fn(), push: vi.fn() } }))
 vi.mock('next/navigation', () => ({
   useRouter: () => navigation.router,
   usePathname: () => '/periods',
-  useSearchParams: () => new URLSearchParams('calendar=00000000-0000-4000-8000-0000000ca1e0'),
+  useSearchParams: () => new URLSearchParams(navigation.search),
 }))
 
 const CAL = '00000000-0000-4000-8000-0000000ca1e0'
@@ -47,11 +47,13 @@ function routes(check: CloseCheck, extra: Record<string, (query: URLSearchParams
 }
 
 describe('SC-01 Close period (D-B6-04)', () => {
-  it('shows the Closed chip with who closed it and when', async () => {
+  it('shows the Closed chip with who closed it and when, in the History group', async () => {
+    navigation.search = `calendar=${CAL}&tab=history`
     renderAs(READER, <PeriodsPage />, routes({ state: 'paid', closable: true, blockers: [], gl_unmapped: [] }))
     expect(await screen.findByText(/Closed .* by you/)).toBeTruthy()
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: `Close ${name(PAID)}` })).toBeNull()
+    navigation.search = `calendar=${CAL}`
   })
 
   it('lists the blockers by kind with links and the GL mapping gaps, and refuses to close', async () => {
