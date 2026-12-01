@@ -89,7 +89,12 @@ function AccountCard({ account, onAction }: { readonly account: ServiceAccount; 
 }
 
 /** SC-13 "Public API keys" tab (FR-IAM-006, PLAN B1 2.5): service accounts and their scoped keys. */
-export function ApiKeysTab({ accounts, onChanged }: { readonly accounts: PagedList<ServiceAccount>; readonly onChanged: () => void }) {
+export function ApiKeysTab({ accounts, onChanged, onCreate }: {
+  readonly accounts: PagedList<ServiceAccount>
+  readonly onChanged: () => void
+  /** The page's "Create service account": offered where the list is empty, at the point of need. */
+  readonly onCreate?: () => void
+}) {
   const { readOnly } = useSession()
   const toast = useToast()
   const focusAfter = useFocusAfterAction()
@@ -111,7 +116,13 @@ export function ApiKeysTab({ accounts, onChanged }: { readonly accounts: PagedLi
       {accounts.error !== null && <LoadFailure error={accounts.error} onRetry={accounts.reload} section />}
       {accounts.error === null && accounts.loading && <LoadingState label="Loading service accounts" />}
       {accounts.error === null && !accounts.loading && accounts.rows.length === 0 && (
-        <EmptyState title="No service accounts yet. Create one for each system that reads your data through the API." />
+        <EmptyState
+          title="No service accounts yet"
+          icon="smart_toy"
+          action={!readOnly && onCreate !== undefined ? <Button icon="add_circle" onClick={onCreate}>Create service account</Button> : undefined}
+        >
+          A service account is one system that reads your data through the API. Each has its own keys, which are shown once.
+        </EmptyState>
       )}
       {accounts.rows.length > 0 && (
         <ul className="flex flex-col gap-space-md">

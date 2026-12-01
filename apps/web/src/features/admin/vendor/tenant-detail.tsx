@@ -18,7 +18,7 @@ import { LoadFailure } from '../page-states'
 import { useResource } from '../../../lib/use-resource'
 import { useIdempotencyKey } from '../resource'
 import type { BreachContact, MarketView, TenantDetail } from '../types'
-import { MetaGrid, MONO, NOTE, SECTION_CARD, SectionTitle } from '../ui'
+import { META_LABEL, META_VALUE, MONO, NOTE, SECTION_CARD, SectionTitle } from '../ui'
 import { RequestSessionDialog } from './request-session-dialog'
 
 const MARKET_COLUMNS: readonly DataTableColumn<MarketView>[] = [
@@ -82,7 +82,7 @@ function BreachContacts({ tenantId }: { readonly tenantId: string }) {
       {state.contacts !== undefined && state.contacts !== null && (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
           {state.contacts.map((contact) => (
-            <li key={`${contact.email}|${contact.name}`} className="p-space-md rounded bg-surface-container-low flex flex-col">
+            <li key={`${contact.email}|${contact.name}`} className="py-space-xs flex flex-col border-t border-surface-container">
               <span className="font-caption text-caption uppercase tracking-wider text-secondary">{contact.role}</span>
               <span className="font-section-heading text-section-heading text-on-surface">{contact.name}</span>
               <span className={`${MONO} text-primary break-all`}>{contact.email}, {contact.phone}</span>
@@ -135,16 +135,21 @@ export function TenantDetailPage({ tenantId }: { readonly tenantId: string }) {
       />
       <section className={SECTION_CARD} aria-labelledby="tenant-meta" data-testid="card">
         <SectionTitle id="tenant-meta" icon="corporate_fare" title="Tenant" />
-        <MetaGrid
-          items={[
-            { label: 'Slug', value: <span className="font-data-mono-md text-data-mono-md text-primary">{detail.slug}</span> },
+        {/* The slug is the chip beside the title. One list of facts on the card itself: no tinted box inside the card. */}
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-space-lg gap-y-space-md">
+          {[
             { label: 'Data region', value: detail.region },
             { label: 'Isolation tier', value: detail.isolation_tier },
-            { label: 'Signed DPA document', value: <span className={`${MONO} break-all`}>{detail.dpa_document_id ?? '—'}</span> },
             { label: 'Created', value: formatDateTime(detail.created_at) },
             { label: 'Background jobs', value: jobHealthLabel(detail.job_health) },
-          ]}
-        />
+            { label: 'Signed DPA document', value: <span className={`${MONO} break-all`}>{detail.dpa_document_id ?? '—'}</span> },
+          ].map((fact) => (
+            <div key={fact.label} className="flex flex-col gap-1 min-w-0">
+              <dt className={META_LABEL}>{fact.label}</dt>
+              <dd className={META_VALUE}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
       <DataTable caption={countLabel(detail.markets.length, 'market')} columns={MARKET_COLUMNS} rows={detail.markets} rowKey={(market) => market.id} empty={{ title: 'No markets.' }} />
       {detail.state !== 'provisioning' && <BreachContacts tenantId={detail.id} />}

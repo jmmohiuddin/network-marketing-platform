@@ -61,12 +61,13 @@ function columns(onInspect: (item: string) => void, selected: string, providers:
       header: 'Item',
       cell: (row) => (
         <div className="min-w-40 flex flex-col items-start">
+          {/* min-h-6 py-1: a 24 px target at least (the text alone was 18 px tall). */}
           <button
             type="button"
             id={`gate-${row.item}`}
             aria-current={row.item === selected ? 'true' : undefined}
             onClick={() => onInspect(row.item)}
-            className={`text-left font-semibold rounded-sm hover:text-primary hover:underline transition-colors ${FOCUS_RING} ${row.status === 'missing' ? 'text-error' : 'text-on-surface'}`}
+            className={`text-left font-semibold rounded-sm min-h-6 py-1 hover:text-primary hover:underline transition-colors ${FOCUS_RING} text-on-surface`}
           >
             {row.title}
           </button>
@@ -74,10 +75,18 @@ function columns(onInspect: (item: string) => void, selected: string, providers:
         </div>
       ),
     },
-    { key: 'basis', header: 'Basis or detail', cell: (row) => <span className="block w-36">{basisText(row)}</span> },
+    // The status is the point of the page: second column, so a phone card shows it right under the item.
+    { key: 'status', header: 'Status', cell: (row) => <StatusBadge {...ITEM_STATUS[row.status]} /> },
+    { key: 'basis', header: 'Basis or detail', cell: (row) => <span className="block sm:w-36">{basisText(row)}</span> },
     { key: 'evidence', header: 'Evidence and record', cell: (row) => <EvidenceAndRecord item={row} providers={providers} /> },
-    { key: 'status', header: 'Status', align: 'end', cell: (row) => <StatusBadge {...ITEM_STATUS[row.status]} /> },
   ]
+}
+
+const STATUS_ORDER: Readonly<Record<ChecklistItem['status'], number>> = { missing: 0, needs_risk_acceptance: 1, complete: 2 }
+
+/** What still needs doing first: missing, then needs risk acceptance, then complete; the API's order within each. */
+export function byNeed(items: readonly ChecklistItem[]): ChecklistItem[] {
+  return items.map((item, index) => ({ item, index })).sort((left, right) => STATUS_ORDER[left.item.status] - STATUS_ORDER[right.item.status] || left.index - right.index).map(({ item }) => item)
 }
 
 export interface GateTableProps {
@@ -93,10 +102,10 @@ export interface GateTableProps {
 /** sc_17 left column: category filter buttons, then the gate table. */
 export function GateTable({ items, filter, onFilter, selected, onInspect, providers }: GateTableProps) {
   const tab = CATEGORY_TABS.find((candidate) => candidate.id === filter) ?? CATEGORY_TABS[0]!
-  const shown = items.filter((item) => tab.categories.includes(item.category))
+  const shown = byNeed(items.filter((item) => tab.categories.includes(item.category)))
   return (
-    <section aria-labelledby="gates-title" className="min-[1440px]:col-span-8 min-w-0 flex flex-col bg-surface-container-lowest border border-outline-variant rounded-sm shadow-sm">
-      <div className="p-space-sm border-b border-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm bg-surface-container-low">
+    <section aria-labelledby="gates-title" className="min-w-0 flex flex-col bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
+      <div className="p-space-sm flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm bg-surface-container-low">
         <h2 id="gates-title" className="sr-only font-section-heading text-section-heading text-on-surface">Checklist items</h2>
         <div role="group" aria-label="Filter items by category" className="flex flex-wrap items-center gap-1">
           {CATEGORY_TABS.map((candidate) => {
@@ -108,7 +117,7 @@ export function GateTable({ items, filter, onFilter, selected, onInspect, provid
                 type="button"
                 aria-pressed={active}
                 onClick={() => onFilter(candidate.id)}
-                className={`px-space-sm py-1 rounded font-body-sm text-body-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${active ? 'bg-surface-container-lowest border border-outline-variant text-primary font-semibold shadow-sm' : 'hover:bg-surface-container-high text-on-surface-variant'}`}
+                className={`px-space-sm min-h-8 max-sm:min-h-11 rounded font-body-sm text-body-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${active ? 'bg-surface-container-lowest border border-outline-variant text-primary font-semibold shadow-sm' : 'hover:bg-surface-container-high text-on-surface-variant'}`}
               >
                 {candidate.label} ({count})
               </button>
@@ -117,7 +126,7 @@ export function GateTable({ items, filter, onFilter, selected, onInspect, provid
         </div>
       </div>
       <DataTable bare density="compact" caption="Launch checklist items" columns={columns(onInspect, selected, providers)} rows={shown} rowKey={(row) => row.item} selectedKey={selected} empty={{ title: 'No items in this category' }} />
-      <div className="p-space-sm border-t border-outline-variant bg-surface-container-low">
+      <div className="p-space-sm bg-surface-container-low">
         <p className={NOTE}>Every item is mandatory. The market goes live only when each is complete and a Compliance officer who did not prepare it signs off.</p>
       </div>
     </section>

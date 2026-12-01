@@ -13,6 +13,7 @@ export type SettingKey =
   | 'compliance.late_order_day'
   | 'compliance.personal_share_flag'
   | 'privacy.breach_contacts'
+  | 'runs.exception_thresholds'
 
 /** What an editor hands over on Save: the value to store, or the field errors to show. */
 export interface BuiltValue {
@@ -41,6 +42,8 @@ export interface SettingDialogProps {
   readonly onSaved: () => void
   /** Validates the editor's fields; called on Save. */
   readonly build: () => BuiltValue
+  /** The value in force, in words, for the line under the title ("Now: ..."); null while unset. */
+  readonly now?: string | null
   readonly children: ReactNode
 }
 
@@ -48,7 +51,7 @@ export interface SettingDialogProps {
  * Saves one tenant setting as a new version (API-39 PUT /v1/settings/:key with If-Match and a reason). Breach
  * contacts need a fresh second factor; the API asks and ApiProvider prompts.
  */
-export function SettingDialog({ settingKey, title, latestVersion, onClose, onSaved, build, children }: SettingDialogProps) {
+export function SettingDialog({ settingKey, title, latestVersion, onClose, onSaved, build, now, children }: SettingDialogProps) {
   const api = useApi()
   const toast = useToast()
   const [reason, setReason] = useState('')
@@ -70,7 +73,7 @@ export function SettingDialog({ settingKey, title, latestVersion, onClose, onSav
     }
   }
   return (
-    <FormDialog title={`Change ${title.toLowerCase()}`} size="lg" submitLabel="Save change" onClose={onClose} onSubmit={submit}>
+    <FormDialog title={`Change ${title.toLowerCase()}`} description={now === undefined ? undefined : `Now: ${now ?? 'not set'}.`} size="lg" submitLabel="Save change" onClose={onClose} onSubmit={submit}>
       {children}
       <TextAreaField
         id={REASON_ID}
@@ -80,6 +83,7 @@ export function SettingDialog({ settingKey, title, latestVersion, onClose, onSav
         error={reasonError}
         onChange={setReason}
       />
+      <p className="font-caption text-caption text-secondary">Every change is saved as a new version with its reason, author and start time.</p>
     </FormDialog>
   )
 }

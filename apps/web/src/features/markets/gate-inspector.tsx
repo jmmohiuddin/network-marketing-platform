@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../../components/button'
 import { Icon } from '../../components/icon'
+import { InspectorPanel } from '../../components/inspector-panel'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { formatDateTime } from '../../lib/format'
@@ -138,6 +139,9 @@ function ProviderList({ records, canWithdraw, onWithdraw, onSetReview }: Provide
 export interface GateInspectorProps {
   readonly marketId: string
   readonly item: ChecklistItem
+  /** Shown (docked at xl, a drawer below). */
+  readonly open: boolean
+  readonly onClose: () => void
   /** Why entries cannot be recorded now (not market.manage, read-only, live, pending request); null when they can. */
   readonly locked: string | null
   /** GET /v1/documents/limits; requested only for users who prepare launches. */
@@ -175,17 +179,14 @@ function Loaded<T>({ resource, label, children }: LoadedProps<T>) {
 const LIMITS_LABEL = 'Loading the allowed file types'
 
 /** sc_17 gate inspector: what completes the item, what is recorded, and how to record it. */
-export function GateInspector({ marketId, item, locked, limits, providers, onRecorded, onRecordProvider, onWithdrawProvider, onSetProviderReview }: GateInspectorProps) {
+export function GateInspector({ marketId, item, open, onClose, locked, limits, providers, onRecorded, onRecordProvider, onWithdrawProvider, onSetProviderReview }: GateInspectorProps) {
   const status = ITEM_STATUS[item.status]
   const providerKind = item.item === 'payout_provider' ? 'payout' : 'payment'
   return (
-    <aside aria-labelledby="inspector-title" className="min-[1440px]:col-span-4 min-w-0 flex flex-col bg-surface-container-lowest border border-outline-variant rounded-sm shadow-md">
-      <div className="p-space-sm border-b border-outline-variant bg-surface-container-high flex items-center justify-between gap-space-sm">
-        <h2 id="inspector-title" className="font-section-heading text-section-heading text-on-surface font-semibold">{item.title}</h2>
-        <StatusBadge {...status} />
-      </div>
-      <div className="p-space-md flex flex-col gap-space-sm">
-        <span className="font-caption text-caption text-on-surface-variant">{KIND_LABELS[item.kind]} · mandatory</span>
+    // Docked beside the table from xl; below that a drawer that opens when an item is chosen (the choice is in the URL).
+    <InspectorPanel open={open} onClose={onClose} title={item.title} description={`${KIND_LABELS[item.kind]} · mandatory`} icon="fact_check">
+      <div className="flex flex-col gap-space-sm">
+        <div className="flex items-center gap-space-xs"><span className="font-caption text-caption text-secondary">Status</span><StatusBadge {...status} /></div>
         {item.entry !== null && (
           <Section label="Recorded">
             <div className="p-space-sm bg-surface-container rounded border border-outline-variant flex flex-col gap-1">
@@ -222,7 +223,7 @@ export function GateInspector({ marketId, item, locked, limits, providers, onRec
             {item.detail?.version == null || !('label' in item.detail.version)
               ? 'No participant agreement version is published for this market yet. '
               : `Current version ${item.detail.version.label}, published ${formatDateTime(item.detail.version.published_at)}. `}
-            Versions are published in <Link className="text-primary underline" href="/settings#agreements-title">Settings</Link>; this item completes itself once one is.
+            Versions are published in <Link className="text-primary underline" href="/settings?tab=agreements#agreements-title">Settings</Link>; this item completes itself once one is.
           </p>
         )}
         {item.item === 'pack_rules' && (
@@ -248,6 +249,6 @@ export function GateInspector({ marketId, item, locked, limits, providers, onRec
         )}
         {locked === null && item.kind === 'attestation' && <AttestationForm key={`${item.item}:${item.entry?.id ?? ''}`} marketId={marketId} item={item.item} title={item.title} onRecorded={onRecorded} />}
       </div>
-    </aside>
+    </InspectorPanel>
   )
 }
