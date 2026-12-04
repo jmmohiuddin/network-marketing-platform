@@ -49,6 +49,12 @@ const STAFF: readonly { local: string; name: string; role: BaseRoleName }[] = [
 /** Staging opt-in: both the flag and the environment variable, like create-vendor-user, so a copied command is not enough. */
 export const STAGING_FLAG = '--i-understand'
 export const STAGING_ENV = 'NMP_ALLOW_STAGING_SEED'
+/**
+ * Third key, only to give the staging accounts a password the operator chose (SEED_PASSWORD). Every account of the seed
+ * then shares it, so use it on a staging server holding synthetic data only, and change the passwords afterwards.
+ */
+export const STAGING_KNOWN_PASSWORD_ENV = 'NMP_ALLOW_STAGING_KNOWN_PASSWORD'
+export const MIN_KNOWN_PASSWORD_LENGTH = 12
 
 // The two admins are the bootstrap grants of provisioning; every other privileged grant needs a second admin's approval.
 const needsApproval = (role: BaseRoleName): boolean =>
@@ -536,10 +542,15 @@ export const isLocalDatabase = (target: SeedTarget): boolean => isLoopback(targe
  * Throws unless seeding is allowed: never in production, only into a local database on a server reached over a
  * Unix socket or loopback, a fixed password only where listed.
  */
-export function assertSeedable(env: Config['env'], target: SeedTarget, fixedPassword: boolean, staging = false): void {
-  // A staging server (any database, even NODE_ENV=production) only with a random password, so no account is guessable.
+export function assertSeedable(
+  env: Config['env'], target: SeedTarget, fixedPassword: boolean, staging = false, knownPasswordAllowed = false,
+): void {
+  // A staging server (any database, even NODE_ENV=production) gets a random password, so no account is guessable,
+  // unless the operator also gave the third key (STAGING_KNOWN_PASSWORD_ENV) to choose the shared password.
   if (staging) {
-    if (fixedPassword) throw new Error('seed refuses SEED_PASSWORD on staging: the password is generated and printed once')
+    if (fixedPassword && !knownPasswordAllowed) {
+      throw new Error(`seed refuses SEED_PASSWORD on staging without ${STAGING_KNOWN_PASSWORD_ENV}=yes: the password is generated and printed once`)
+    }
     return
   }
   if (env === 'production') throw new Error('seed refuses to run with NODE_ENV=production')
@@ -560,12 +571,17 @@ export function assertSeedable(env: Config['env'], target: SeedTarget, fixedPass
  * it a random one is generated and printed. The vendor's otpauth URI is printed in development, with a password or on
  * staging (the operator needs it once for an authenticator).
  */
-export async function seed(config: Config, password: string | undefined, print: Print, staging = false): Promise<void> {
+export async function seed(
+  config: Config, password: string | undefined, print: Print, staging = false, knownPasswordAllowed = false,
+): Promise<void> {
   const { rows } = await withSystem((tx) =>
     tx.query<SeedTarget>('SELECT current_database() AS database, host(inet_server_addr()) AS "serverAddress"'),
   )
   const target = rows[0]!
-  assertSeedable(config.env, target, password !== undefined, staging)
+  assertSeedable(config.env, target, password !== undefined, staging, knownPasswordAllowed)
+  if (staging && password !== undefined && password.length < MIN_KNOWN_PASSWORD_LENGTH) {
+    throw new Error(`seed refuses a SEED_PASSWORD shorter than ${MIN_KNOWN_PASSWORD_LENGTH} characters on staging`)
+  }
   const effective = password ?? randomBytes(18).toString('base64url')
   const passwordHash = await hashPassword(effective)
   const printTotp = config.env === 'development' || password !== undefined || staging
@@ -589,7 +605,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const print: Print = (line) => process.stdout.write(`${line}\n`)
   const fixedPassword = process.env.SEED_PASSWORD
   const staging = process.argv.includes(STAGING_FLAG) && process.env[STAGING_ENV] === 'yes'
-  seed(loadConfig(process.env), fixedPassword === '' ? undefined : fixedPassword, print, staging)
+  const knownPasswordAllowed = process.env[STAGING_KNOWN_PASSWORD_ENV] === 'yes'
+  seed(loadConfig(process.env), fixedPassword === '' ? undefined : fixedPassword, print, staging, knownPasswordAllowed)
     .catch((error: unknown) => {
       process.stderr.write(`seed failed: ${error instanceof Error ? error.message : String(error)}\n`)
       process.exitCode = 1
