@@ -1,13 +1,12 @@
 'use client'
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useApi } from '../../components/api-provider'
-import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
 import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
 import { MeterBar } from '../../components/charts'
-import { Icon } from '../../components/icon'
+import { InspectorLayout } from '../../components/inspector-panel'
 import { PageHeader } from '../../components/page-header'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
@@ -15,10 +14,11 @@ import { useToast } from '../../components/toast'
 import { ApiError, isApiError, newIdempotencyKey } from '../../lib/api'
 import { errorMessage } from '../../lib/messages'
 import { useSession } from '../../lib/session'
+import { useMediaQuery } from '../../lib/use-media-query'
 import { useResource } from '../../lib/use-resource'
 import { LoadFailure } from '../admin/page-states'
 import { GateInspector } from './gate-inspector'
-import { GateTable } from './gate-table'
+import { byNeed, GateTable } from './gate-table'
 import { ProviderDialog, ReviewDateDialog, WithdrawProviderDialog } from './provider-dialogs'
 import { DecisionDialog, RequestHistory, SignOffBar } from './sign-off'
 import type { Checklist, ChecklistItem, DocumentLimits, GoLiveRequest, ProviderRecord } from './types'
@@ -29,28 +29,43 @@ type Open =
   | { readonly kind: 'review-provider'; readonly record: ProviderRecord }
   | { readonly kind: 'decision'; readonly decision: 'approve' | 'reject' | 'withdraw' }
 
-interface StripCardProps {
-  readonly label: string
-  readonly icon: string
-  readonly value: string
-  readonly detail: string
-  /** The first card of the page carries the visual harness's card test id. */
-  readonly first?: boolean
-  readonly children?: ReactNode
+/**
+ * Where the checklist stands, in one line and one bar (it replaces four count cards). On a market that is not a draft
+ * there is nothing missing to count: the items are closed, only provider approvals can still be recorded.
+ */
+function ProgressLine({ data }: { readonly data: Checklist }) {
+  const { market, summary, items, pending_request: pending } = data
+  const total = items.length
+  return (
+    <section data-testid="card" aria-label="Checklist progress" className="p-space-md bg-surface-container-lowest rounded-xl shadow-sm flex flex-col gap-space-xs">
+      {market.state === 'draft'
+        ? (
+          <>
+            <p className="font-body-md text-body-md text-on-surface">
+              <span className="font-semibold tabular-nums">{summary.complete} of {total}</span> items complete · {summary.missing} missing · {summary.needs_risk_acceptance} need risk acceptance{pending === null ? '' : ' · go-live waits for sign-off'}
+            </p>
+            <MeterBar percent={total === 0 ? 0 : (summary.complete / total) * 100} label={`${summary.complete} of ${total} items complete`} />
+          </>
+        )
+        : <p className="font-body-md text-body-md text-on-surface">This market is {market.state === 'live' ? 'live' : 'suspended'}. Its items are closed; provider approvals can still be recorded.</p>}
+    </section>
+  )
 }
 
-/** sc_17 summary strip card (bordered, rounded-sm; not the sc_01 KpiCard). */
-function StripCard({ label, icon, value, detail, first = false, children }: StripCardProps) {
+/** The items that block a go-live request, each a link to its row. The refusal of a go-live request replaces this panel. */
+function StillMissing({ missing, onGo }: { readonly missing: readonly ChecklistItem[]; readonly onGo: (item: string) => void }) {
   return (
-    <div data-testid={first ? 'card' : undefined} className="p-space-sm bg-surface-container-lowest border border-outline-variant rounded-sm flex flex-col justify-between">
-      <div className="flex items-center justify-between">
-        <span className="font-caption text-caption text-secondary uppercase font-semibold">{label}</span>
-        <Icon name={icon} size={18} className="text-primary" />
-      </div>
-      <span className="mt-2 font-data-mono-lg text-data-mono-lg text-on-surface tabular-nums">{value}</span>
-      <span className="mt-1 font-caption text-caption text-on-surface-variant">{detail}</span>
-      {children !== undefined && <div className="mt-1.5">{children}</div>}
-    </div>
+    <section aria-labelledby="missing-title" className="p-space-md rounded-lg border border-amber-300 bg-amber-50 flex flex-col gap-space-xs">
+      <h2 id="missing-title" className="font-section-heading text-section-heading text-on-surface">Still missing ({missing.length})</h2>
+      <p className="font-body-sm text-body-sm text-on-surface-variant">A go-live request needs each of these recorded first. Each one is a row below, listed first.</p>
+      <ul className="flex flex-wrap gap-x-space-md gap-y-space-xxs">
+        {missing.map((item) => (
+          <li key={item.item}>
+            <button type="button" onClick={() => onGo(item.item)} className="inline-flex items-center min-h-6 text-left text-primary underline underline-offset-2 hover:text-primary-container rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{item.title}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -62,17 +77,29 @@ export function missingItems(error: unknown): SummaryItem[] {
   return missing.map((item) => ({ fieldId: `gate-${item.item}`, message: `${item.title}: ${item.reason}` }))
 }
 
-/** ?item= (inspected item) and ?filter= (category) in the URL (UI_UX §4.7). */
-function useParam(name: string): readonly [string | null, (value: string) => void] {
+/** ?item= (inspected item) and ?filter= (category) in the URL (UI_UX §4.7): the value, a setter and a remover. */
+function useParam(name: string): readonly [string | null, (value: string) => void, () => void] {
   const params = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
-  return [params.get(name), (value: string) => {
-    const next = new URLSearchParams(params.toString())
-    next.set(name, value)
-    router.replace(`${pathname}?${next.toString()}`)
-  }] as const
+  const write = (next: URLSearchParams) => router.replace(next.size === 0 ? pathname : `${pathname}?${next.toString()}`)
+  return [
+    params.get(name),
+    (value: string) => {
+      const next = new URLSearchParams(params.toString())
+      next.set(name, value)
+      write(next)
+    },
+    () => {
+      const next = new URLSearchParams(params.toString())
+      next.delete(name)
+      write(next)
+    },
+  ] as const
 }
+
+/** Width from which the inspector sits beside the table (the same as InspectorPanel's). */
+const DOCK_QUERY = '(min-width: 1280px)'
 
 /** What the market's state means for enrolments and orders (BUG-059: the header changes once it is live). */
 export function stateSentence(code: string, state: Checklist['market']['state']): string {
@@ -111,8 +138,11 @@ export function ChecklistPage({ marketId }: { readonly marketId: string }) {
   const providers = useResource<readonly ProviderRecord[]>('/v1/provider-configs', { market_id: marketId })
   const canPrepare = can('market.manage') && !readOnly
   const limits = useResource<DocumentLimits>(canPrepare ? '/v1/documents/limits' : null)
-  const [itemParam, inspect] = useParam('item')
+  const [itemParam, inspect, uninspect] = useParam('item')
   const [filter, setFilter] = useParam('filter')
+  const docked = useMediaQuery(DOCK_QUERY)
+  // Docked, the inspector shows the first item that needs doing until it is closed; below xl it opens when an item is chosen.
+  const [dockedClosed, setDockedClosed] = useState(false)
   const [open, setOpen] = useState<Open | null>(null)
   const [requestKey, setRequestKey] = useState(newIdempotencyKey)
   const [requesting, setRequesting] = useState(false)
@@ -144,10 +174,21 @@ export function ChecklistPage({ marketId }: { readonly marketId: string }) {
       setRequesting(false)
     }
   }
-  const { market, summary, pending_request: pending } = data
-  const selected = data.items.find((item) => item.item === itemParam) ?? data.items.find((item) => item.status !== 'complete') ?? data.items[0]!
+  const { market, pending_request: pending } = data
+  const byPriority = byNeed(data.items)
+  const selected = byPriority.find((item) => item.item === itemParam) ?? byPriority.find((item) => item.status !== 'complete') ?? byPriority[0]!
   const missing = data.items.filter((item) => item.status === 'missing')
   const canRequest = canPrepare && market.state === 'draft' && pending === null
+  const inspectorOpen = itemParam !== null || (docked && !dockedClosed)
+  // A link to a row: show every row (a category filter could hide it), then put focus on the item's button there.
+  function goTo(item: string) {
+    if (filter !== null && filter !== 'all') setFilter('all')
+    window.requestAnimationFrame(() => {
+      const button = document.getElementById(`gate-${item}`)
+      button?.scrollIntoView?.({ block: 'center' })
+      button?.focus()
+    })
+  }
   return (
     <div className={pending === null ? 'flex flex-col gap-space-md' : 'flex flex-col gap-space-md pb-24'}>
       <PageHeader
@@ -157,34 +198,42 @@ export function ChecklistPage({ marketId }: { readonly marketId: string }) {
         summary={`Market pack ${market.market_pack}. ${stateSentence(market.code, market.state)}`}
         actions={canRequest ? <Button variant="primary" icon="verified_user" data-testid="primary-action" loading={requesting} onClick={requestGoLive}>Request go-live</Button> : undefined}
       />
-      <ErrorSummary items={problems} title="Go-live cannot be requested yet" />
-      {market.state === 'draft' && missing.length > 0 && (
-        <Banner tone="danger" title={`${market.code} is not live: ${missing.length === 1 ? '1 item is' : `${missing.length} items are`} missing`}>
-          Missing: {missing.map((item) => item.title).join(', ')}.
-        </Banner>
-      )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm">
-        <StripCard first label="Complete" icon="task_alt" value={`${summary.complete} of ${data.items.length}`} detail="Mandatory items">
-          <MeterBar percent={(summary.complete / data.items.length) * 100} label={`${summary.complete} of ${data.items.length} items complete`} />
-        </StripCard>
-        <StripCard label="Missing" icon="block" value={String(summary.missing)} detail="Block a go-live request" />
-        <StripCard label="Needs risk acceptance" icon="gavel" value={String(summary.needs_risk_acceptance)} detail="Signed off only with a written statement" />
-        <StripCard label="Market state" icon="public" value={market.state === 'live' ? 'Live' : market.state === 'draft' ? 'Draft' : 'Suspended'} detail={pending === null ? 'No request waiting' : 'Go-live waiting for sign-off'} />
-      </div>
-      <div className="grid grid-cols-1 min-[1440px]:grid-cols-12 gap-space-md items-start">
-        <GateTable items={data.items} filter={filter ?? 'all'} onFilter={setFilter} selected={selected.item} onInspect={inspect} providers={providers.data} />
-        <GateInspector
-          marketId={marketId}
-          item={selected}
-          locked={lockedReason(data, canPrepare, selected)}
-          limits={limits}
-          providers={providers}
-          onRecorded={reload}
-          onRecordProvider={(providerKind) => setOpen({ kind: 'provider', providerKind })}
-          onWithdrawProvider={(record) => setOpen({ kind: 'withdraw-provider', record })}
-          onSetProviderReview={canPrepare ? (record) => setOpen({ kind: 'review-provider', record }) : null}
+      <ProgressLine data={data} />
+      {/* One list of what is missing: the refusal of a go-live request (with each reason) takes the place of the plain one. */}
+      {problems.length > 0 ? <ErrorSummary items={problems} title="Go-live cannot be requested yet" /> : market.state === 'draft' && missing.length > 0 && <StillMissing missing={missing} onGo={goTo} />}
+      <InspectorLayout
+        open={inspectorOpen}
+        inspector={(
+          <GateInspector
+            marketId={marketId}
+            item={selected}
+            open={inspectorOpen}
+            onClose={() => {
+              uninspect()
+              setDockedClosed(true)
+            }}
+            locked={lockedReason(data, canPrepare, selected)}
+            limits={limits}
+            providers={providers}
+            onRecorded={reload}
+            onRecordProvider={(providerKind) => setOpen({ kind: 'provider', providerKind })}
+            onWithdrawProvider={(record) => setOpen({ kind: 'withdraw-provider', record })}
+            onSetProviderReview={canPrepare ? (record) => setOpen({ kind: 'review-provider', record }) : null}
+          />
+        )}
+      >
+        <GateTable
+          items={data.items}
+          filter={filter ?? 'all'}
+          onFilter={setFilter}
+          selected={selected.item}
+          onInspect={(item) => {
+            setDockedClosed(false)
+            inspect(item)
+          }}
+          providers={providers.data}
         />
-      </div>
+      </InspectorLayout>
       <RequestHistory requests={history} />
       {pending !== null && <SignOffBar checklist={data} request={pending} onDecide={(decision) => setOpen({ kind: 'decision', decision })} />}
       {open?.kind === 'provider' && limits.data !== null && <ProviderDialog marketId={marketId} kind={open.providerKind} limits={limits.data} onClose={() => setOpen(null)} onSaved={reload} />}

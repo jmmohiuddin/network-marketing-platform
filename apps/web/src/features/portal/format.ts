@@ -93,7 +93,7 @@ export interface L10n {
   readonly time: (instant: string) => string
   /** A calendar date (YYYY-MM-DD) as given, never shifted by a zone. */
   readonly date: (date: string) => string
-  /** A period's first and last day in the market zone (ends_at is exclusive). */
+  /** "October 2026" for a whole calendar month in the market zone, else the period's first and last day (ends_at is exclusive). */
   readonly period: (startsAt: string, endsAt: string) => string
   readonly decimal: (value: string) => string
   /** A decimal money amount of an explanation in the currency's style ("8,00 €"). */
@@ -103,7 +103,24 @@ export interface L10n {
   readonly percent: (rate: string) => string
 }
 
+/** The calendar fields of an instant in a zone (hour 0-23). */
+function localFields(formatter: Intl.DateTimeFormat, instant: Date): { readonly year: number; readonly month: number; readonly day: number; readonly hour: number; readonly minute: number } {
+  const parts = Object.fromEntries(formatter.formatToParts(instant).map((part) => [part.type, part.value]))
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day), hour: Number(parts.hour), minute: Number(parts.minute) }
+}
+
 export function l10n(locale: Locale, zone: string, t: Translate): L10n {
+  const fields = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+  const monthName = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: zone })
+  /** "October 2026" when the period is exactly one calendar month in the market zone (local midnight to local midnight), else null. */
+  const wholeMonth = (startsAt: string, endsAt: string): string | null => {
+    const start = new Date(startsAt)
+    const first = localFields(fields, start)
+    const last = localFields(fields, new Date(endsAt))
+    const next = first.month === 12 ? { year: first.year + 1, month: 1 } : { year: first.year, month: first.month + 1 }
+    const aligned = (f: typeof first) => f.day === 1 && f.hour === 0 && f.minute === 0
+    return aligned(first) && aligned(last) && last.year === next.year && last.month === next.month ? monthName.format(start) : null
+  }
   const day = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: zone })
   const time = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone })
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
@@ -114,6 +131,8 @@ export function l10n(locale: Locale, zone: string, t: Translate): L10n {
     time: (instant) => time.format(new Date(instant)),
     date: (value) => date.format(new Date(`${value}T00:00:00Z`)),
     period: (startsAt, endsAt) => {
+      const month = wholeMonth(startsAt, endsAt)
+      if (month !== null) return month
       const first = day.format(new Date(startsAt))
       const last = day.format(new Date(new Date(endsAt).getTime() - 1))
       return first === last ? first : `${first} – ${last}`
@@ -138,6 +157,54 @@ const PAYOUT_BADGE: Readonly<Record<PayoutState, string>> = {
 export function payoutState(state: PayoutState, netMinor: string | null, t: Translate): Badge {
   if (state === 'none' && BigInt(netMinor ?? '0') <= 0n) return { label: t('payout.no_payout_due'), state: 'closed' }
   return { label: t(`payout.state.${state}`), state: PAYOUT_BADGE[state] }
+}
+
+/** How a payout line reads: good = paid, progress = on its way, attention = needs the member, danger = failed or returned. */
+export type PayoutTone = 'good' | 'progress' | 'attention' | 'danger' | 'neutral'
+
+export interface PayoutLine {
+  readonly tone: PayoutTone
+  readonly text: string
+}
+
+type InstructionKind = 'settled' | 'returned' | 'failed' | 'transit'
+
+const instructionKind = (state: string): InstructionKind => (
+  state === 'settled' ? 'settled' : state === 'returned' ? 'returned' : state === 'failed' || state === 'cancelled' ? 'failed' : 'transit'
+)
+
+/**
+ * One sentence on where a statement's money is, from the statement's own payout facts: paid (with the day it settled,
+ * when the API has one) or on its way to the masked account, paused by a blocker, returned or failed, several payouts,
+ * or nothing due. No expected date is ever shown: the API has none and none is estimated.
+ */
+export function payoutLine(
+  input: {
+    readonly state: PayoutState
+    readonly netMinor: string | null
+    readonly instructions?: readonly { readonly state: string; readonly terminal_at: string | null; readonly masked: string }[]
+    readonly blockers?: readonly Blocker[]
+  },
+  words: L10n,
+): PayoutLine {
+  const { t } = words
+  const instructions = input.instructions ?? []
+  const net = BigInt(input.netMinor ?? '0')
+  if (instructions.length === 0) {
+    if (net <= 0n) return { tone: 'neutral', text: t('payout.no_payout_due') }
+    if ((input.blockers ?? []).length > 0) return { tone: 'attention', text: t('home.payout.paused') }
+    return { tone: input.state === 'none' ? 'neutral' : 'progress', text: t(`payout.state.${input.state}`) }
+  }
+  const kinds = new Set(instructions.map((instruction) => instructionKind(instruction.state)))
+  const accounts = new Set(instructions.map((instruction) => instruction.masked))
+  const kind = [...kinds][0]
+  if (kinds.size !== 1 || kind === undefined || accounts.size !== 1) return { tone: 'neutral', text: t('home.payout.several') }
+  const masked = instructions[0]!.masked
+  if (kind === 'returned') return { tone: 'danger', text: t('home.payout.returned', { masked }) }
+  if (kind === 'failed') return { tone: 'danger', text: t('home.payout.failed', { masked }) }
+  if (kind === 'transit') return { tone: 'progress', text: t('home.payout.in_transit', { masked }) }
+  const settledAt = instructions.map((instruction) => instruction.terminal_at).filter((at): at is string => at !== null).sort().at(-1)
+  return { tone: 'good', text: settledAt === undefined ? t('home.payout.settled_undated', { masked }) : t('home.payout.settled', { date: words.day(settledAt), masked }) }
 }
 
 /** Instruction states (pending/instructed/accepted are on their way). */

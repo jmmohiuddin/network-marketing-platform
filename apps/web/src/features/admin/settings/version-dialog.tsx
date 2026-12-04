@@ -12,13 +12,14 @@ import { FormDialog, TextAreaField } from '../form-dialog'
 import { fromLocalInput } from '../format'
 import { approvalOf, keyLabel, type PolicyKey } from './labels'
 import { draftOf, fieldId, PolicyFields, policyValue, type Draft } from './policy-fields'
+import { PolicyValue } from './policy-value'
 
 const KEY_ID = 'version-key'
 const DATE_ID = 'version-effective'
 const REASON_ID = 'version-reason'
 
 export interface VersionDialogProps {
-  /** The policy keys the user may read (and so change). */
+  /** The policy keys the user may change. With more than one the dialog asks which; with one it is that setting's own dialog. */
   readonly keys: readonly PolicyKey[]
   readonly initialKey: PolicyKey
   /** The values in force by key: a change starts from them. */
@@ -51,9 +52,9 @@ export function asDateIssue(error: unknown): { readonly error: unknown; readonly
 }
 
 /**
- * sc_29 "Save new version with effective date": one policy key, its new value, the instant it takes effect and the
- * reason. Keys with an approver (money: Finance approver; visibility policy: DPO) answer 202 with a change request;
- * other keys save a version at once.
+ * sc_29 change dialog for one policy key: its new value, the instant it takes effect and the reason. The title names
+ * the setting. Keys with an approver (money: Finance approver; visibility policy: DPO; plan filings: market sign-off)
+ * answer 202 with a change request; other keys save a version at once.
  */
 export function VersionDialog({ keys, initialKey, values, latestVersion, onClose, onSaved }: VersionDialogProps) {
   const api = useApi()
@@ -97,20 +98,35 @@ export function VersionDialog({ keys, initialKey, values, latestVersion, onClose
       },
     }
   }
+  const current = values[key]
   return (
-    <FormDialog title="Save new version with effective date" size="lg" submitLabel={approval === null ? 'Save new version' : 'Send for approval'} onClose={onClose} onSubmit={submit}>
-      <Select
-        id={KEY_ID}
-        label="Setting"
-        options={keys.map((option) => ({ value: option, label: keyLabel(option) }))}
-        value={key}
-        onChange={(event) => {
-          const next = event.target.value as PolicyKey
-          setKey(next)
-          setDraft(draftOf(next, values[next]))
-          setErrors({})
-        }}
-      />
+    <FormDialog
+      title={`Change ${keyLabel(key).toLowerCase()}`}
+      description={<>Now: {current === null || current === undefined ? 'not set' : <PolicyValue name={key} value={current} />}.</>}
+      size="lg"
+      submitLabel={approval === null ? 'Save new version' : 'Send for approval'}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      {approval !== null && (
+        <Banner tone="info" title={`Needs ${approval.short} approval`}>
+          A {approval.role} who did not request it must approve the change. Nothing changes until then.
+        </Banner>
+      )}
+      {keys.length > 1 && (
+        <Select
+          id={KEY_ID}
+          label="Setting"
+          options={keys.map((option) => ({ value: option, label: keyLabel(option) }))}
+          value={key}
+          onChange={(event) => {
+            const next = event.target.value as PolicyKey
+            setKey(next)
+            setDraft(draftOf(next, values[next]))
+            setErrors({})
+          }}
+        />
+      )}
       <PolicyFields
         policyKey={key}
         draft={draft}
@@ -124,17 +140,13 @@ export function VersionDialog({ keys, initialKey, values, latestVersion, onClose
         optional={approval === null}
         helper={approval === null
           ? 'Your local time. Leave empty to apply it now.'
-          : 'Your local time. Not in the past and not inside a period whose results are committed: choose the next period start or later.'}
+          : 'Your local time. Not in the past and not in a period whose results are committed: choose the next period start or later.'}
         value={local}
         error={errors[DATE_ID]}
         onChange={(event) => setLocal(event.target.value)}
       />
       <TextAreaField id={REASON_ID} label="Reason for the change" helper="Kept with the new version in the audit log." value={reason} error={errors[REASON_ID]} onChange={setReason} />
-      {approval !== null && (
-        <Banner tone="info" title={`Needs ${approval.short} approval`}>
-          A {approval.role} who did not request it must approve the change. Nothing changes until then.
-        </Banner>
-      )}
+      <p className="font-caption text-caption text-secondary">Every change is saved as a new version with its reason, author and start time.</p>
     </FormDialog>
   )
 }

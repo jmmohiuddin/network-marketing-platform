@@ -1,8 +1,9 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { use, useState, type FormEvent } from 'react'
 import { isApiError } from '../lib/api'
 import { errorMessage } from '../lib/messages'
+import { SessionContext } from '../lib/session'
 import { useApi } from './api-provider'
 import { Banner } from './banner'
 import { Button } from './button'
@@ -60,6 +61,7 @@ function StepUpPrompt({ onDone, words }: Omit<StepUpModalProps, 'open'>) {
   const [enrolment, setEnrolment] = useState<TotpEnrolment | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const enrolled = use(SessionContext)?.mfa.enrolled
   const cancel = <Button onClick={() => onDone(false)} className="w-full">{words?.cancel ?? 'Cancel'}</Button>
   async function setUp() {
     setBusy(true)
@@ -83,10 +85,10 @@ function StepUpPrompt({ onDone, words }: Omit<StepUpModalProps, 'open'>) {
     <Modal open onClose={() => onDone(false)} title={words?.codeTitle ?? 'Confirm with your authenticator app'} icon="lock" size="sm" closeLabel={words?.close}>
       <p className="font-body-sm text-body-sm text-on-surface-variant">{words?.codeText ?? 'This action needs a fresh code from your authenticator app. Nothing has been changed yet.'}</p>
       {notice !== null && <Banner tone="info">{notice}</Banner>}
-      <div className="bg-surface-container-low rounded-lg p-space-md space-y-space-md">
+      <div className="space-y-space-md">
         <div className="flex items-center gap-space-xs">
           <Icon name="pin" size={18} className="text-primary" />
-          <span className="font-section-heading text-caption uppercase tracking-wider font-bold text-on-surface">{words?.codeSection ?? 'Authenticator code'}</span>
+          <span className="font-section-heading text-section-heading text-on-surface">{words?.codeSection ?? 'Authenticator code'}</span>
         </div>
         <CodeInput
           idPrefix="step-up"
@@ -99,7 +101,8 @@ function StepUpPrompt({ onDone, words }: Omit<StepUpModalProps, 'open'>) {
         />
       </div>
       {/* A portal user only gets this prompt with an authenticator app (portal/reauth.tsx), so nothing to set up. */}
-      {words === undefined && (
+      {/* Someone whose account already has an authenticator app has nothing to set up either. */}
+      {words === undefined && enrolled !== true && (
         <div className="flex items-center justify-between gap-space-sm flex-wrap">
           <span className="font-body-sm text-body-sm text-on-surface-variant">No authenticator app set up yet?</span>
           <Button variant="tertiary" icon="qr_code_2" loading={busy} onClick={setUp}>Set one up now</Button>

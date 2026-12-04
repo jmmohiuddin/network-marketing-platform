@@ -58,6 +58,7 @@ export const KEY_LABELS: Readonly<Record<string, string>> = {
   'privacy.breach_contacts': 'Breach-notification contacts',
   'money.rounding_mode': 'Rounding mode',
   'money.clawback_policy': 'Clawback default',
+  'runs.exception_thresholds': 'Large result-line threshold',
   'plan.activation_notice_days': 'Plan notice period',
   'participants.duplicate_matching': 'Duplicate matching',
   'customers.reassignment_rule': 'Customer reassignment rule',

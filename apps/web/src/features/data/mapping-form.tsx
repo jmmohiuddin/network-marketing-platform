@@ -14,7 +14,7 @@ import { errorMessage, fieldErrors } from '../../lib/messages'
 import { humanize, integer } from './format'
 import { draftFrom, PUBLISHED_STARTER_KIT_CODES, toMappings, unmappedCodes, type Choice, type Draft, type ParticipantChoice } from './mapping-model'
 import { PURPOSES, SOURCE_KINDS, type ImportKind, type Mappings, type MappingVersion, type SourceValues } from './types'
-import { CODE, NOTE, Panel, SECTION_HEADING } from './ui'
+import { NOTE, Panel, SECTION_HEADING } from './ui'
 
 const NOTES_MAX = 2000
 
@@ -36,7 +36,7 @@ const kitOptions = (code: string): readonly Option[] => [
   { value: 'no', label: 'Not a starter kit' },
 ]
 
-const SELECT_CELL = `h-7 w-full min-w-[11rem] pl-2 pr-6 bg-surface-container-lowest text-on-surface rounded font-body-sm text-[12px] border border-outline-variant focus:border-primary focus:outline-none ${FOCUS_RING}`
+const SELECT_CELL = `h-7 max-sm:h-11 max-sm:text-base w-full min-w-[11rem] max-sm:min-w-0 pl-2 pr-6 bg-surface-container-lowest text-on-surface rounded font-body-sm text-[12px] border border-outline-variant focus:border-primary focus:outline-none ${FOCUS_RING}`
 const CHIP = 'px-2 py-0.5 rounded text-[11px] font-caption font-semibold bg-surface-container text-secondary whitespace-nowrap'
 
 interface ChoiceCellProps {
@@ -68,8 +68,10 @@ export type Domain = (typeof DOMAINS)[number]['id']
 export const isDomain = (value: string | null): value is Domain => DOMAINS.some((domain) => domain.id === value)
 const TABS_ID = 'mapping-domain'
 
-function VocabularyTable({ title, codes, unmapped, counts, columns }: {
+function VocabularyTable({ title, codes, unmapped, counts, columns, action }: {
   readonly title: string
+  /** A suggestion for the whole table ("Match identical names"). */
+  readonly action?: ReactNode
   readonly codes: readonly string[]
   readonly unmapped: ReadonlySet<string>
   readonly counts: Readonly<Record<string, number>> | undefined
@@ -79,8 +81,9 @@ function VocabularyTable({ title, codes, unmapped, counts, columns }: {
   const open = codes.filter((code) => unmapped.has(code)).length
   return (
     <section aria-label={title} className="flex flex-col">
-      <div className="px-space-sm pb-space-sm flex items-center gap-space-xs">
+      <div className="px-space-sm pb-space-sm flex flex-wrap items-center justify-between gap-space-xs">
         <h2 className={SECTION_HEADING}>{title}</h2>
+        {action}
       </div>
       <DataTable
         bare
@@ -166,6 +169,22 @@ export function MappingForm({ version, sourceValues, latest, editable: mayEdit, 
     }
   }
 
+  // "Match identical names": a code spelled exactly like a platform value (retail_sale, personal) is offered as that value.
+  // It only fills the selects for the person to check; nothing is saved until Save draft. Participant types and starter-kit
+  // codes are never filled for the person: they decide who counts as a customer or an earner.
+  const [matched, setMatched] = useState<string | null>(null)
+  function matchIdentical(vocab: 'purposes' | 'source_kinds', values: readonly string[]) {
+    const found = Object.keys(draft[vocab]).filter((code) => draft[vocab][code] === '' && values.includes(code))
+    setDraft((current) => ({ ...current, [vocab]: { ...current[vocab], ...Object.fromEntries(found.map((code) => [code, code])) } }))
+    setMatched(`${countLabel(found.length, 'code')} filled with the platform value of the same name. Check them, then save the draft.`)
+  }
+  const matchable = (vocab: 'purposes' | 'source_kinds', values: readonly string[]) => Object.keys(draft[vocab]).filter((code) => draft[vocab][code] === '' && values.includes(code)).length
+  const matchAction = (vocab: 'purposes' | 'source_kinds', values: readonly string[]): ReactNode => {
+    const available = matchable(vocab, values)
+    return editable && available > 0
+      ? <Button size="sm" icon="auto_fix_high" title="Fills only codes spelled exactly like a platform value. Nothing is saved until you save the draft." onClick={() => matchIdentical(vocab, values)}>Match identical names ({available})</Button>
+      : undefined
+  }
   const cell = (label: string, value: string, options: readonly Option[], onChange: (value: string) => void): ReactNode =>
     <ChoiceCell label={label} value={value} options={options} editable={editable} onChange={onChange} />
   const unmapped = unmappedCodes(draft)
@@ -188,13 +207,13 @@ export function MappingForm({ version, sourceValues, latest, editable: mayEdit, 
     ),
     purposes: (
       <VocabularyTable
-        title="Order purposes" codes={codes(draft.purposes)} unmapped={open} counts={sourceValues?.purposes}
+        title="Order purposes" codes={codes(draft.purposes)} unmapped={open} counts={sourceValues?.purposes} action={matchAction('purposes', PURPOSES)}
         columns={[{ key: 'purpose', header: 'Purpose', cell: (code) => cell(`Purpose: ${code}`, draft.purposes[code]!, PURPOSE_OPTIONS, (value) => set('purposes', code, value as Draft['purposes'][string])) }]}
       />
     ),
     source_kinds: (
       <VocabularyTable
-        title="Payout source kinds" codes={codes(draft.source_kinds)} unmapped={open} counts={sourceValues?.source_kinds}
+        title="Payout source kinds" codes={codes(draft.source_kinds)} unmapped={open} counts={sourceValues?.source_kinds} action={matchAction('source_kinds', SOURCE_KINDS)}
         columns={[{ key: 'kind', header: 'Source kind', cell: (code) => cell(`Source kind: ${code}`, draft.source_kinds[code]!, SOURCE_KIND_OPTIONS, (value) => set('source_kinds', code, value as Draft['source_kinds'][string])) }]}
       />
     ),
@@ -205,20 +224,22 @@ export function MappingForm({ version, sourceValues, latest, editable: mayEdit, 
       />
     ),
   }
-  const count = (id: Domain) => Object.keys(draft[id]).length
+  // Each tab says what is left in it ("2 to map") and nothing once it is done.
+  const remaining = (id: Domain) => Object.keys(draft[id]).filter((code) => (id === 'participant_types' || id === 'starter_kits' ? unmapped.blocking : unmapped.unknown).includes(code)).length
 
   return (
     <form className="flex flex-col gap-space-md" onSubmit={save} noValidate>
       <ErrorSummary items={summary} />
       {(unmapped.unknown.length > 0 || unmapped.blocking.length > 0) && (
         <Banner tone="warning" title={`${countLabel(unmapped.unknown.length + unmapped.blocking.length, 'partner code')} ${unmapped.unknown.length + unmapped.blocking.length === 1 ? 'is' : 'are'} not mapped`}>
-          {unmapped.unknown.length > 0 && <p>Order purposes and payout source kinds left unmapped load as unknown and are counted in the data-quality report: <span className={CODE}>{unmapped.unknown.join(', ')}</span>.</p>}
-          {unmapped.blocking.length > 0 && <p>Participant types and starter-kit codes have no safe default: a batch that uses these cannot be loaded until they are mapped: <span className={CODE}>{unmapped.blocking.join(', ')}</span>.</p>}
+          {unmapped.blocking.length > 0 && <p>Participant types and starter-kit codes must be mapped before a batch that uses them can load.</p>}
+          {unmapped.unknown.length > 0 && <p>Order purposes and payout source kinds left unmapped load as unknown and are counted in the data-quality report.</p>}
         </Banner>
       )}
+      {matched !== null && <p className={NOTE} role="status">{matched}</p>}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-md items-start">
         <div data-testid="card" className="lg:col-span-8 bg-surface-container-lowest rounded-lg shadow-sm overflow-hidden">
-          <Tabs label="Vocabularies" idPrefix={TABS_ID} tabs={DOMAINS.map((item) => ({ id: item.id, label: item.label, count: count(item.id) }))} selected={domain} onSelect={chooseDomain} />
+          <Tabs label="Vocabularies" idPrefix={TABS_ID} tabs={DOMAINS.map((item) => ({ id: item.id, label: item.label, ...(remaining(item.id) > 0 ? { count: remaining(item.id), countLabel: 'to map', tone: 'attention' as const } : {}) }))} selected={domain} onSelect={chooseDomain} phoneSelect />
           <TabPanel idPrefix={TABS_ID} tabId={domain}>{tables[domain]}</TabPanel>
         </div>
         <div className="lg:col-span-4 flex flex-col gap-space-md">

@@ -11,7 +11,7 @@ import { StatusBadge } from '../../components/status-badge'
 import { TabPanel, Tabs } from '../../components/tabs'
 import { isApiError } from '../../lib/api'
 import { useCursorPages } from '../../lib/cursor-pages'
-import { formatDateTime, formatDay } from '../../lib/format'
+import { formatDateIn, formatDay } from '../../lib/format'
 import { MARKETS_PATH, marketName, type Market } from '../../lib/markets'
 import { useSession } from '../../lib/session'
 import { useResource, type Query } from '../../lib/use-resource'
@@ -23,7 +23,7 @@ import { BASIS_STATUS, inScope, marketScope } from '../markets/format'
 import type { BasisStatus } from '../markets/types'
 import { ListExport } from '../views/list-tools'
 import { reasonLabel, STATE_BADGES } from './format'
-import { CHANNEL_LABELS, GRIEVANCE_STATE, GrievanceDeadlines, OUTCOME_LABELS, type GrievanceRow } from './grievance'
+import { CHANNEL_LABELS, GRIEVANCE_STATE, GrievanceDeadlineLines, OUTCOME_LABELS, type GrievanceRow } from './grievance'
 import type { CaseState } from './types'
 
 const ID_PREFIX = 'registers'
@@ -49,17 +49,30 @@ function GrievanceTable({ query, markets }: { readonly query: Query; readonly ma
     <DataTable
       caption="Grievance register"
       columns={[
-        { key: 'case', header: 'Grievance', cell: (row) => <Link className={`${MONO} ${LINK}`} href={`/cases/${row.case_id}`}>{shortId(row.case_id)}</Link> },
-        { key: 'complainant', header: 'Complainant', cell: (row) => (row.subject.type === 'market' ? 'Not on record'
-          : <Link className={`${MONO} ${LINK}`} href={`/people/${row.subject.id}`}>{row.subject.external_ref ?? shortId(row.subject.id)}</Link>) },
-        { key: 'market', header: 'Market', cell: (row) => <span className={MONO}>{code(row.market_id)}</span> },
-        { key: 'category', header: 'Category', cell: (row) => <span className="flex flex-col"><span>{reasonLabel(row.category)}</span><span className="font-caption text-caption text-secondary">{CHANNEL_LABELS[row.channel] ?? row.channel}{row.external_ref === null ? '' : ` · ${row.external_ref}`}</span></span> },
-        { key: 'received', header: 'Received', cell: (row) => <span className={MONO}>{formatDateTime(row.received_at)}</span> },
-        { key: 'deadlines', header: 'Deadlines', cell: (row) => <GrievanceDeadlines row={row} /> },
+        {
+          key: 'case', header: 'Grievance', cell: (row) => (
+            <span className="flex flex-col">
+              <span className={MONO}>{shortId(row.case_id)}</span>{' '}
+              <span className="font-caption text-caption text-secondary font-normal">{reasonLabel(row.category)} · {CHANNEL_LABELS[row.channel] ?? row.channel} · received {formatDateIn(row.received_at, undefined)}</span>
+            </span>
+          ),
+        },
+        {
+          key: 'complainant', header: 'Complainant', cell: (row) => (
+            <span className="flex flex-col">
+              {row.subject.type === 'market' ? <span>Not on record</span>
+                // relative: this link sits above the row's stretched link, which opens the case.
+                : <Link className={`relative ${MONO} ${LINK}`} href={`/people/${row.subject.id}`}>{row.subject.external_ref ?? shortId(row.subject.id)}</Link>}
+              <span className="font-caption text-caption text-secondary">Market {code(row.market_id)}</span>
+            </span>
+          ),
+        },
+        { key: 'deadlines', header: 'Deadlines', cell: (row) => <GrievanceDeadlineLines row={row} /> },
         { key: 'state', header: 'State', cell: (row) => <StatusBadge state={STATE_BADGES[row.state]} label={row.outcome === null ? GRIEVANCE_STATE[row.state] : `Resolved: ${OUTCOME_LABELS[row.outcome].toLowerCase()}`} /> },
       ]}
       rows={list.rows}
       rowKey={(row) => row.case_id}
+      rowHref={(row) => `/cases/${row.case_id}`}
       loading={list.loading}
       error={tableError(list)}
       empty={{ title: 'No grievance matches these filters' }}
@@ -83,7 +96,8 @@ function GrievancesTab({ params, update, markets }: { readonly params: URLSearch
   return (
     <div className="flex flex-col gap-space-md">
       <p className={NOTE}>Every grievance recorded in your markets with the deadlines of its market pack: acknowledge by, resolve by, and whether either has passed.</p>
-      <FiltersBar label="Filter the register" chips={chips} onClear={() => update({ market: null, state: null, overdue: null })}>
+      <FiltersBar label="Filter the register" chips={chips} onClear={() => update({ market: null, state: null, overdue: null })} collapseOnPhone
+        actions={<ListExport label="Export register" path="/v1/registers/grievances/export" query={query} filename="grievance-register.csv" />}>
         <Select label="Market" value={market?.id ?? ''} options={[{ value: '', label: 'All markets' }, ...markets.map((candidate) => ({ value: candidate.id, label: marketName(candidate) }))]}
           onChange={(event) => update({ market: event.target.value })} />
         <Select label="State" value={state ?? ''} options={[{ value: '', label: 'All states' }, ...STATES.map((value) => ({ value, label: GRIEVANCE_STATE[value] }))]}
@@ -91,9 +105,6 @@ function GrievancesTab({ params, update, markets }: { readonly params: URLSearch
         <Select label="Overdue" value={overdue ?? ''} options={[{ value: '', label: 'Any' }, ...Object.entries(OVERDUE_LABELS).map(([value, label]) => ({ value, label }))]}
           onChange={(event) => update({ overdue: event.target.value })} />
       </FiltersBar>
-      <div className="flex justify-end">
-        <ListExport label="Export register" path="/v1/registers/grievances/export" query={query} filename="grievance-register.csv" />
-      </div>
       <GrievanceTable key={JSON.stringify(query)} query={query} markets={markets} />
     </div>
   )
@@ -182,12 +193,11 @@ export function RegistersPage() {
         breadcrumbs={[{ label: 'Cases', href: '/cases' }, { label: 'Registers' }]}
         summary="Registers the market packs require: grievances with their response deadlines, and sellers whose positions are all terminated. Exports are recorded in the audit log; publishing them is up to you."
       />
-      <div className="bg-surface-container-lowest rounded-xl shadow-sm min-w-0" data-testid="card">
+      {/* One surface per thing: the tab strip, then the filters and the table as their own cards (no card around them). */}
+      <div className="min-w-0" data-testid="card">
         <Tabs label="Registers" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={(id) => router.replace(`${pathname}?tab=${id}`)} />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
-          <div className="p-space-md">
-            {tab === 'grievances' ? <GrievancesTab params={params} update={update} markets={scoped} /> : <DelistedTab params={params} update={update} markets={scoped} />}
-          </div>
+          {tab === 'grievances' ? <GrievancesTab params={params} update={update} markets={scoped} /> : <DelistedTab params={params} update={update} markets={scoped} />}
         </TabPanel>
       </div>
     </div>

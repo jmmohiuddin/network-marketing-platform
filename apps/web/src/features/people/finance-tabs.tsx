@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { Button } from '../../components/button'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
+import { Disclosure } from '../../components/disclosure'
 import { LoadingState } from '../../components/states'
 import { StatusBadge } from '../../components/status-badge'
 import { formatDateTime } from '../../lib/format'
@@ -96,10 +97,12 @@ export function BankingTab({ detail }: { readonly detail: ParticipantDetail }) {
             ]} />
           ))}
       </RecordCard>
-      <RecordCard id="banking-history-title" icon="history" title="Earlier accounts">
-        <DataTable bare caption="Earlier payout accounts" columns={columns} rows={details.data?.history ?? []} rowKey={(row) => row.id} loading={details.loading}
-          error={tableError(details)} empty={{ title: 'No earlier account.' }} />
-      </RecordCard>
+      {(details.data?.history.length ?? 0) > 0 && (
+        <Disclosure summary="Earlier accounts" meta={details.data?.history.length}>
+          <DataTable bare caption="Earlier payout accounts" columns={columns} rows={details.data?.history ?? []} rowKey={(row) => row.id} loading={details.loading}
+            error={tableError(details)} empty={{ title: 'No earlier account.' }} />
+        </Disclosure>
+      )}
       {requesting && <BankDetailDialog participantId={detail.id} onClose={() => setRequesting(false)} />}
     </div>
   )
@@ -138,10 +141,12 @@ export function TaxTab({ detail }: { readonly detail: ParticipantDetail }) {
             ]} />
           ))}
       </RecordCard>
-      <RecordCard id="tax-history-title" icon="history" title="Earlier versions">
-        <DataTable bare caption="Earlier tax profile versions" columns={columns} rows={profile.data?.history ?? []} rowKey={(row) => row.id} loading={profile.loading}
-          error={tableError(profile)} empty={{ title: 'No earlier version.' }} />
-      </RecordCard>
+      {(profile.data?.history.length ?? 0) > 0 && (
+        <Disclosure summary="Earlier versions" meta={profile.data?.history.length}>
+          <DataTable bare caption="Earlier tax profile versions" columns={columns} rows={profile.data?.history ?? []} rowKey={(row) => row.id} loading={profile.loading}
+            error={tableError(profile)} empty={{ title: 'No earlier version.' }} />
+        </Disclosure>
+      )}
       {dialog === 'edit' && <TaxDialog participantId={detail.id} current={current} format={profile.data?.format ?? null} onClose={() => setDialog(null)} onDone={() => {
         setDialog(null)
         profile.reload()
@@ -187,8 +192,8 @@ export function HoldsTab({ detail }: { readonly detail: ParticipantDetail }) {
     <RecordCard id="holds-title" testId="holds" icon="front_hand" title="Payout holds"
       action={canHold ? <Button size="sm" icon="add" onClick={() => setDialog({})}>Place hold</Button> : undefined}>
       <p className={NOTE}>An active hold leaves the payee out of payout batches in its market; earnings keep accruing.</p>
-      <DataTable bare caption="Payout holds" columns={columns} rows={holds.data ?? []} rowKey={(row) => row.id} loading={holds.loading} error={tableError(holds)}
-        empty={{ title: 'No payout hold.' }} stackOnPhone />
+      <DataTable bare caption="Payout hold history" columns={columns} rows={holds.data ?? []} rowKey={(row) => row.id} loading={holds.loading} error={tableError(holds)}
+        empty={{ title: 'No payout hold.', icon: 'front_hand' }} />
       {dialog !== null && (
         <HoldDialog participantId={detail.id} defaultMarketId={detail.market.id} release={dialog.release === undefined ? undefined : { id: dialog.release.id, marketCode: dialog.release.market.code }}
           onClose={() => setDialog(null)} onDone={done} />
@@ -218,8 +223,8 @@ export function BalancesTab({ detail }: { readonly detail: ParticipantDetail }) 
       <p className={NOTE}>Payable is the earnings balance owed by the tenant; in transit is instructed and not settled; receivable is recovered from future earnings.</p>
       {none
         ? <p className={NOTE}>No balance in the markets you can see.</p>
-        : <DataTable bare caption="Balances by market" columns={columns} rows={balances.data ?? []} rowKey={(row) => row.market.id} loading={balances.loading}
-          error={tableError(balances)} empty={{ title: 'No balance.' }} stackOnPhone />}
+        : <DataTable bare caption="Balance per market" columns={columns} rows={balances.data ?? []} rowKey={(row) => row.market.id} loading={balances.loading}
+          error={tableError(balances)} empty={{ title: 'No balance.', icon: 'account_balance' }} />}
     </RecordCard>
   )
 }

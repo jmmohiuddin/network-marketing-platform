@@ -3,7 +3,7 @@ import '../../test/dom'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiError, json, ok } from '../../test/fetch'
+import { apiError, json, noContent, ok } from '../../test/fetch'
 import { bodyOf, callsTo, fetchByRoute, headerOf, renderAs } from '../admin/test-support'
 import { CapsPage } from './caps-page'
 import { SimulationPage } from './simulation-page'
@@ -121,6 +121,21 @@ describe('CapsPage (SC-05)', () => {
     rule({ rule_key: 'first_cap', kind: 'cap', pass: '8', ordinal: 0, params: { scope: ['unilevel'], method: { type: 'proportional' } }, rendering: 'Caps unilevel at 10% of pv' }),
     rule({ rule_key: 'second_cap', kind: 'cap', pass: '8', ordinal: 1, params: { scope: ['unilevel'], method: { type: 'priority', reduce: ['unilevel'] } }, rendering: 'Caps unilevel at 5% of pv' }),
   ]
+
+  it('has no KPI cards: one sentence says what applies, the cap says what it does, and Delete is in a menu', async () => {
+    const user = userEvent.setup()
+    const fetchMock = routes(simulation(), version({ rules: [...version().rules, ...caps] }), { [`DELETE ${VERSION_PATH}/rules/first_cap`]: () => noContent() })
+    renderAs(PLANNER, <CapsPage planId={PLAN_ID} version={1} />, fetchMock)
+    const list = await screen.findByRole('list', { name: 'Caps in precedence order' })
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(screen.getByText(/2 caps apply top to bottom\./)).toBeTruthy()
+    expect(within(list).getByText('Caps unilevel at 10% of pv')).toBeTruthy()
+    expect(within(list).queryByRole('button', { name: 'Delete cap first_cap' })).toBeNull()
+    await user.click(within(list).getByRole('button', { name: 'More actions for first_cap' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Delete cap first_cap' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Delete first_cap' })).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(callsTo(fetchMock, 'DELETE', `${VERSION_PATH}/rules/first_cap`)).toHaveLength(1))
+  })
 
   it('moves a cap down with chained If-Match writes of the ordinals', async () => {
     const user = userEvent.setup()

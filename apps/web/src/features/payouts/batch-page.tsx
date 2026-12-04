@@ -5,7 +5,6 @@ import { useApi } from '../../components/api-provider'
 import { ApprovalBar } from '../../components/approval-bar'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
-import { Icon } from '../../components/icon'
 import { ConfirmDialog, Modal } from '../../components/modal'
 import { PageHeader } from '../../components/page-header'
 import { LoadingState, NotAvailable } from '../../components/states'
@@ -24,7 +23,7 @@ import { LoadFailure, useTabParam } from '../admin/page-states'
 import { useIdempotencyKey } from '../admin/resource'
 import { approverNames, noApproverText, withApprovers } from '../admin/settings/labels'
 import { saveFile } from '../data/transfer'
-import { marketMoney } from '../periods/format'
+import { marketMoney, periodShort } from '../periods/format'
 import { useKeptData } from '../plans/ui'
 import { requiredError } from '../../lib/validation'
 import { DormantTab, ExclusionsTab, IncludedTab, InstructionsTab } from './batch-tabs'
@@ -46,35 +45,32 @@ const dispatching = (batch: Batch): boolean => batch.state === 'approved' || (ba
 
 function Fact({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-space-sm">
+    <div className="flex flex-col gap-0.5">
       <dt className="font-caption text-caption text-secondary">{label}</dt>
-      <dd className="font-body-sm text-body-sm text-on-surface text-right break-words">{children}</dd>
+      <dd className="font-body-sm text-body-sm text-on-surface break-words">{children}</dd>
     </div>
   )
 }
 
-/** sc_03 "Disbursement Inspector": totals strip, instruction counts and separation of duties. */
-function BatchInspector({ batch, market, involved }: { readonly batch: Batch; readonly market: Market | undefined; readonly involved: boolean }) {
+/**
+ * What an approver decides on, first: the amount, who is paid and who is not, who did what, and the way to the
+ * exclusions that justify the amount. It replaces the inspector that sat below the payee list on a phone. The
+ * separation-of-duties sentence lives in the approval bar only.
+ */
+function DecisionBand({ batch, market, onShowExclusions }: { readonly batch: Batch; readonly market: Market | undefined; readonly onShowExclusions: () => void }) {
   const counts = INSTRUCTION_STATES.filter((state) => (batch.instruction_counts[state] ?? 0) > 0)
+  const excluded = batch.exclusions.length
   return (
-    <aside aria-labelledby="inspector-title" className={`${CARD} shadow-md overflow-hidden flex flex-col`}>
-      <div className="p-space-md bg-surface-container text-on-surface flex items-center justify-between gap-space-sm">
-        <h2 id="inspector-title" className="flex items-center gap-space-xs font-section-heading text-section-heading font-bold">
-          <Icon name="fact_check" size={20} className="text-primary" />Batch inspector
-        </h2>
-        <StatusBadge state={BATCH_BADGES[batch.state]} label={BATCH_STATE_LABELS[batch.state]} />
-      </div>
-      <div className="p-space-md bg-surface-container-low flex flex-wrap items-baseline justify-between gap-space-sm">
-        <div>
-          <span className={LABEL}>Batch total</span>
-          <div className="font-data-mono-lg text-data-mono-lg text-primary font-bold tracking-tight">{marketMoney(batch.total_minor, market)}</div>
+    <section aria-labelledby="decision-title" className={`${CARD} p-space-md flex flex-col gap-space-md`} data-testid="decision">
+      <h2 id="decision-title" className="sr-only">Batch summary</h2>
+      <div className="flex flex-wrap items-end justify-between gap-space-sm">
+        <div className="flex flex-col">
+          <span className="font-data-mono-lg text-data-mono-lg text-primary font-bold tracking-tight">{marketMoney(batch.total_minor, market)}</span>
+          <span className="font-body-md text-body-md text-on-surface">to {countLabel(batch.line_count, 'payee')} · {excluded.toLocaleString()} excluded</span>
         </div>
-        <div className="text-right">
-          <span className={LABEL}>Payees</span>
-          <div className="font-data-mono-md text-data-mono-md text-on-surface font-bold">{batch.line_count.toLocaleString()} included · {batch.exclusions.length.toLocaleString()} excluded</div>
-        </div>
+        {excluded > 0 && <Button icon="person_off" onClick={onShowExclusions}>{`Why ${countLabel(excluded, 'payee')} ${excluded === 1 ? 'is' : 'are'} excluded`}</Button>}
       </div>
-      <dl className="p-space-md flex flex-col gap-space-xs border-t border-surface-container">
+      <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-sm pt-space-sm border-t border-surface-container">
         <Fact label="Provider">{batch.provider.provider} ({adapterText(batch.provider.adapter)})</Fact>
         <Fact label="Period">{batchPeriod(batch, market)}</Fact>
         <Fact label="Prepared">{name(batch.prepared_by)} · {formatDateTime(batch.created_at)}</Fact>
@@ -85,19 +81,7 @@ function BatchInspector({ batch, market, involved }: { readonly batch: Batch; re
           <Fact label="Instructions">{counts.map((state) => `${batch.instruction_counts[state]} ${INSTRUCTION_STATE_LABELS[state].toLowerCase()}`).join(' · ')}</Fact>
         )}
       </dl>
-      {batch.state === 'reviewed' && (
-        <div className="p-space-md border-t border-surface-container">
-          <div className="p-space-sm rounded bg-amber-50 text-amber-900 border-l-4 border-amber-600 text-body-sm">
-            <p className="flex items-center gap-1 font-bold font-section-heading"><Icon name="gavel" size={18} />Separation of duties</p>
-            <p className="font-caption text-caption mt-1">The person who prepared or submitted this batch cannot approve it. Approval asks for a code from the approver&apos;s authenticator app.</p>
-            {batch.eligible_approvers !== undefined && batch.eligible_approvers !== null && (
-              <p className="font-caption text-caption mt-1">{batch.eligible_approvers.length === 0 ? noApproverText(APPROVER_ROLE) : `Can approve: ${approverNames(batch.eligible_approvers)}`}</p>
-            )}
-            {involved && <p className="font-caption text-caption mt-1 font-semibold">You prepared or submitted this batch, so someone else must approve it.</p>}
-          </div>
-        </div>
-      )}
-    </aside>
+    </section>
   )
 }
 
@@ -203,15 +187,18 @@ function BatchView({ batch, market, reload }: { readonly batch: Batch; readonly 
   const [problem, setProblem] = useState<{ readonly title: string; readonly message: string; readonly tone: 'warning' | 'danger' } | null>(null)
   const [retry, setRetry] = useState<{ readonly sent: number; readonly skipped: readonly Exclusion[] } | null>(null)
   const [busy, setBusy] = useState<'submit' | 'file' | null>(null)
+  const open = batch.state === 'draft' || batch.state === 'reviewed'
+  // While the batch can still change, what an approver must judge is who is NOT paid: that tab leads. Afterwards the payees do.
+  const exclusionsFirst = open && batch.exclusions.length > 0
+  const included = { id: 'included', label: 'Included', count: batch.line_count }
+  const exclusions = { id: 'exclusions', label: 'Exclusions and holds', count: batch.exclusions.length }
   const tabs = [
-    { id: 'included', label: 'Included', count: batch.line_count },
-    { id: 'exclusions', label: 'Exclusions and holds', count: batch.exclusions.length },
+    ...(exclusionsFirst ? [exclusions, included] : [included, exclusions]),
     { id: 'instructions', label: 'Instructions', count: instructionTotal(batch) },
     { id: 'dormant', label: 'Dormant balances' },
   ]
   const [tab, selectTab] = useTabParam(tabs)
   const involved = me.user.id === batch.prepared_by.id || me.user.id === batch.submitted_by?.id
-  const open = batch.state === 'draft' || batch.state === 'reviewed'
   const withdrawn = batch.provider.state === 'withdrawn'
   const write = (permission: string) => !readOnly && can(permission)
   const canSubmit = batch.state === 'draft' && write('payout.prepare') && !withdrawn
@@ -220,6 +207,8 @@ function BatchView({ batch, market, reload }: { readonly batch: Batch; readonly 
   const canRetry = batch.state === 'failed' && write('payout.approve') && !involved && !withdrawn
   const canFile = (batch.state === 'instructing' || batch.state === 'partially_settled') && batch.provider.adapter === 'bank_file_csv' && write('payout.prepare')
   const total = marketMoney(batch.total_minor, market)
+  // A batch is named by what it pays (market and period), not by 8 characters of its id.
+  const title = `${batch.market.code} payout · ${market === undefined ? batchPeriod(batch, market) : periodShort(batch.period.starts_at, batch.period.ends_at, market.time_zone)}`
 
   function recalculated(error: unknown) {
     setProblem({ title: 'The batch was recalculated', message: errorMessage(error), tone: 'warning' })
@@ -280,10 +269,13 @@ function BatchView({ batch, market, reload }: { readonly batch: Batch; readonly 
   return (
     <div className={`flex flex-col gap-space-md${showBar ? ' pb-24' : ''}`}>
       <PageHeader
-        title={`Payout batch ${shortId(batch.id)}`}
-        breadcrumbs={[{ label: 'Payouts', href: '/payouts' }, { label: `Batch ${shortId(batch.id)}` }]}
+        title={title}
+        breadcrumbs={[{ label: 'Payouts', href: '/payouts' }, { label: title }]}
         state={<StatusBadge state={BATCH_BADGES[batch.state]} label={BATCH_STATE_LABELS[batch.state]} />}
-        summary={`${batch.market.code} · ${batch.provider.provider} · ${batchPeriod(batch, market)}`}
+        meta={<>
+          <span className="font-data-mono-sm text-data-mono-sm">Batch {shortId(batch.id)}</span>
+          <span>{batch.provider.provider} ({adapterText(batch.provider.adapter)})</span>
+        </>}
       />
       {batch.provider.adapter === 'sandbox' && (
         <Banner tone="info" title="Sandbox provider — no real money moves">Instructions go to the in-process sandbox; settlements and returns arrive as signed sandbox events.</Banner>
@@ -291,23 +283,18 @@ function BatchView({ batch, market, reload }: { readonly batch: Batch; readonly 
       {withdrawn && open && <Banner tone="warning" title="The provider approval was withdrawn">This batch can only be cancelled.</Banner>}
       {problem !== null && <Banner tone={problem.tone} title={problem.title}>{problem.message}</Banner>}
       {retry !== null && <RetryOutcome sent={retry.sent} skipped={retry.skipped} market={market} />}
-      {/* Split from 1440, not sc_03's xl: the tab tables overflow a 7/12 column at 1280 (as SC-17). */}
-      <div className="grid grid-cols-1 min-[1440px]:grid-cols-12 gap-space-md items-start">
-        <section aria-label="Batch contents" className={`min-[1440px]:col-span-7 ${CARD} overflow-hidden min-w-0`} data-testid="card">
-          <div className="px-space-md pt-space-sm">
-            <Tabs label="Batch contents" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} />
-          </div>
-          <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
-            {tab === 'included' && <IncludedTab key={`${batch.state}-${batch.total_minor}`} batch={batch} market={market} />}
-            {tab === 'exclusions' && <ExclusionsTab exclusions={batch.exclusions} market={market} />}
-            {tab === 'instructions' && <InstructionsTab key={JSON.stringify(batch.instruction_counts)} batch={batch} market={market} />}
-            {tab === 'dormant' && <DormantTab marketId={batch.market.id} market={market} />}
-          </TabPanel>
-        </section>
-        <div className="min-[1440px]:col-span-5 min-w-0">
-          <BatchInspector batch={batch} market={market} involved={involved && can('payout.approve')} />
+      <DecisionBand batch={batch} market={market} onShowExclusions={() => selectTab('exclusions')} />
+      <section aria-label="Batch contents" className={`${CARD} overflow-hidden min-w-0`} data-testid="card">
+        <div className="px-space-md pt-space-sm">
+          <Tabs label="Batch contents" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} phoneSelect />
         </div>
-      </div>
+        <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
+          {tab === 'included' && <IncludedTab key={`${batch.state}-${batch.total_minor}`} batch={batch} market={market} />}
+          {tab === 'exclusions' && <ExclusionsTab exclusions={batch.exclusions} market={market} />}
+          {tab === 'instructions' && <InstructionsTab key={JSON.stringify(batch.instruction_counts)} batch={batch} market={market} />}
+          {tab === 'dormant' && <DormantTab marketId={batch.market.id} market={market} />}
+        </TabPanel>
+      </section>
       {showBar && (
         <ApprovalBar
           preparedBy={`Prepared by ${name(batch.prepared_by)}`}

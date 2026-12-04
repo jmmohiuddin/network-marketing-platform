@@ -71,7 +71,7 @@ describe('OrdersPage (SC-31)', () => {
     navigation.router.replace.mockReset()
   })
 
-  it('shows summary KPIs, the orders table and the inspector of the selected order', async () => {
+  it('says what needs attention, shows the orders table and opens the inspector of the selected order', async () => {
     navigation.search = 'order=o1&purpose=customer'
     const fetchMock = fetchByRoute({
       'GET /v1/markets': () => ok([MARKET]),
@@ -81,17 +81,83 @@ describe('OrdersPage (SC-31)', () => {
       'GET /v1/saved-views': () => ok([]),
     })
     renderAs(ANALYST, <OrdersPage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    expect((await within(kpis).findByText('12')).textContent).toBe('12')
-    expect(kpis.textContent).toContain('Attribution conflicts4')
-    const inspector = await screen.findByTestId('inspector')
+    // The four count cards are one row of what needs someone: only counts above zero, each with its step.
+    const attention = await screen.findByTestId('kpis')
+    expect(attention).toBe(screen.getByRole('region', { name: 'Needs attention' }))
+    expect(within(attention).getByText('2 inbound events held')).toBeTruthy()
+    expect(within(attention).getByText('1 late item pending')).toBeTruthy()
+    expect(within(attention).getByRole('link', { name: 'Open late transactions' }).getAttribute('href')).toBe('/periods/late')
+    expect(within(attention).getByText('4 attribution conflicts')).toBeTruthy()
+    expect(within(attention).getByText('3 orders without a purpose')).toBeTruthy()
+    expect(await screen.findByText('12 orders in your markets')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Exception queue/ }).textContent).toContain('2')
+    // The inspector is a drawer below xl (no docked column here), named by the order.
+    const drawer = await screen.findByRole('dialog', { name: 'Order ORD-1' })
+    const inspector = within(drawer).getByTestId('inspector')
     expect(await within(inspector).findByText('RETAIL')).toBeTruthy()
     expect(within(inspector).getByText(/different position than the buyer's servicer/)).toBeTruthy()
     expect(await within(inspector).findByText('Volume effect: -0.70 pv')).toBeTruthy() // BUG-090
     expect(within(inspector).getByRole('link', { name: 'Open in genealogy' }).getAttribute('href')).toBe('/genealogy?root=pos-c')
-    expect(screen.getByRole('link', { name: 'ORD-1' }).getAttribute('href')).toBe('/orders?order=o1&purpose=customer')
+    // The whole row is the link to the order.
+    expect(screen.getByRole('link', { name: /^ORD-1/ }).getAttribute('href')).toBe('/orders?order=o1&purpose=customer')
     const [url] = callsTo(fetchMock, 'GET', '/v1/orders')[0]!
     expect(new URL(url, 'http://x').searchParams.get('purpose')).toBe('customer')
+  })
+
+  it('draws no attention row when nothing needs anyone, and filters to the flagged orders from a step', async () => {
+    const user = userEvent.setup()
+    let counts = { orders: 3, held: 0, late_pending: 0, purpose_missing: 0, attribution_conflict: 0 }
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/orders/summary': () => ok(counts),
+      'GET /v1/orders': () => ok([]),
+      'GET /v1/saved-views': () => ok([]),
+    })
+    const { unmount } = renderAs(ANALYST, <OrdersPage />, fetchMock)
+    expect(await screen.findByText('3 orders in your markets')).toBeTruthy()
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    unmount()
+    counts = { ...counts, attribution_conflict: 2 }
+    renderAs(ANALYST, <OrdersPage />, fetchMock)
+    await user.click(await screen.findByRole('button', { name: 'Show them' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/orders?flag=attribution_conflict', { scroll: false })
+  })
+
+  it('shows five columns by default with one Flags cell, and the order as a plain row link', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/orders/summary': () => ok({ orders: 1, held: 0, late_pending: 0, purpose_missing: 0, attribution_conflict: 1 }),
+      'GET /v1/orders': () => ok([{ ...ORDER, events: 0, late: true }]),
+      'GET /v1/saved-views': () => ok([]),
+    })
+    renderAs(ANALYST, <OrdersPage />, fetchMock)
+    const link = await screen.findByRole('link', { name: /^ORD-1/ })
+    const table = link.closest('table')!
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Order', 'Buyer', 'Credited', 'Amount and volume', 'Flags'])
+    const row = link.closest('tr')!
+    expect(within(row).getByText('Late')).toBeTruthy()
+    expect(within(row).getByText('Conflict')).toBeTruthy()
+    // Filters sit behind one button, with the chips outside it.
+    expect(screen.queryByLabelText('Credited from')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Filters/ }))
+    expect(screen.getByLabelText('Credited from')).toBeTruthy()
+  })
+
+  it('narrows to one buyer or one position from a link, sending only valid ids, and shows it as a chip', async () => {
+    const BUYER = '6f1d3c3a-6b6c-4a5e-9b52-1f5a1d8d9a10'
+    navigation.search = `buyer_id=${BUYER}&attributed_position_id=not-an-id`
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/orders/summary': () => ok({ orders: 1, held: 0, late_pending: 0, purpose_missing: 0, attribution_conflict: 0 }),
+      'GET /v1/orders': () => ok([]),
+      'GET /v1/saved-views': () => ok([]),
+    })
+    renderAs(ANALYST, <OrdersPage />, fetchMock)
+    expect(await screen.findByRole('button', { name: 'Remove filter: Buyer: one participant' })).toBeTruthy()
+    const query = new URL(callsTo(fetchMock, 'GET', '/v1/orders')[0]![0], 'http://x').searchParams
+    expect(query.get('buyer_id')).toBe(BUYER)
+    expect(query.has('attributed_position_id')).toBe(false)
+    expect(await screen.findByText('No orders match these filters.')).toBeTruthy()
   })
 
   it('shows a KPI load failure with Try again instead of empty cards', async () => {
@@ -131,7 +197,7 @@ describe('OrdersPage (SC-31)', () => {
       'GET /v1/inbound-events': (query) => ok(query.get('state') === 'rejected' ? [rejected] : []),
     })
     renderAs(adminMe({ permissions: ['order.read', 'integration.manage'] }), <OrdersPage />, fetchMock)
-    await userEvent.selectOptions(await screen.findByLabelText('Show'), 'rejected')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Rejected' }))
     expect(await screen.findByText('NL Shopify store')).toBeTruthy()
     expect(screen.getByText('A guest checkout has no buyer to credit')).toBeTruthy()
     expect(screen.queryByText(`connector:${id}`)).toBeNull()
@@ -218,8 +284,7 @@ describe('LateQueuePage (SC-32)', () => {
       },
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    await vi.waitFor(() => expect(kpis.textContent).toContain('Pending late items2'))
+    expect(await screen.findByText(/2 late items wait for a decision/)).toBeTruthy()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-2' }))
     await userEvent.click(screen.getByRole('button', { name: 'Accept proposed handling' }))
@@ -287,15 +352,48 @@ describe('LateQueuePage (SC-32)', () => {
     expect(callsTo(fetchMock, 'GET', '/v1/orders/o-l1')).toHaveLength(1) // each order is looked up once
   })
 
-  it('says the KPI counts cover all markets in scope when a market is chosen', async () => {
+  it('says the counts cover all markets in scope when a market is chosen', async () => {
     navigation.search = 'market_id=m1'
     const fetchMock = fetchByRoute({
       'GET /v1/markets': () => ok([MARKET]),
       'GET /v1/late-transactions': () => json(200, { data: [], meta: { next_cursor: null, counts: { pending: 3, decided_30d: 0 } } }),
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    const kpis = await screen.findByTestId('kpis')
-    await vi.waitFor(() => expect(kpis.textContent).toContain('not yet decided (all markets in your scope)'))
+    expect(await screen.findByText('3 late items wait for a decision · 0 decided in the last 30 days (all markets in your scope)')).toBeTruthy()
+    expect(screen.queryByTestId('kpis')).toBeNull() // the two cards are one sentence now
+  })
+
+  it('opens the diagnostic as a labelled panel and says so, then closes it with Escape and gives focus back', async () => {
+    const fetchMock = fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/late-transactions': () => json(200, { data: [item('l1', 'ORD-1')], meta: { next_cursor: null, counts: { pending: 1, decided_30d: 0 } } }),
+      'GET /v1/orders/o-l1': () => ok({ ...ORDER, id: 'o-l1' }),
+    })
+    renderAs(ANALYST, <LateQueuePage />, fetchMock)
+    const diagnose = await screen.findByRole('button', { name: 'Diagnose ORD-1' })
+    expect(screen.queryByRole('dialog', { name: 'Item diagnostic' })).toBeNull()
+    await userEvent.click(diagnose)
+    // Below xl the panel is a drawer: choosing a row visibly opens something and moves focus into it.
+    const panel = await screen.findByRole('dialog', { name: 'Item diagnostic' })
+    expect(within(panel).getByTestId('diagnostic')).toBeTruthy()
+    expect(screen.getByText('Diagnostic of order ORD-1 opened')).toBeTruthy()
+    // A browser focuses the first control of a modal dialog (its close button); jsdom does not, so do it here.
+    within(panel).getByRole('button', { name: 'Close panel' }).focus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Item diagnostic' })).toBeNull()
+    expect(document.activeElement).toBe(diagnose)
+  })
+
+  it('switches the state with a segmented control that the arrow keys move', async () => {
+    renderAs(ANALYST, <LateQueuePage />, fetchByRoute({
+      'GET /v1/markets': () => ok([MARKET]),
+      'GET /v1/late-transactions': () => json(200, { data: [], meta: { next_cursor: null, counts: { pending: 0, decided_30d: 0 } } }),
+    }))
+    const pending = await screen.findByRole('radio', { name: 'Pending' })
+    expect(pending.getAttribute('aria-checked')).toBe('true')
+    pending.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/orders?state=decided')
   })
 
   it('raises one item as a restatement from its diagnostic, and shows a refusal', async () => {
@@ -339,7 +437,7 @@ describe('LateQueuePage (SC-32)', () => {
       'GET /v1/orders/o-l3': () => ok({ ...ORDER, id: 'o-l3' }),
     })
     renderAs(ANALYST, <LateQueuePage />, fetchMock)
-    expect((screen.getByLabelText('State') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Consumed')
+    expect(screen.getByRole('radio', { name: 'Consumed' }).getAttribute('aria-checked')).toBe('true')
     const link = await screen.findByRole('link', { name: 'run-9' })
     expect(link.getAttribute('href')).toBe('/periods/per2/runs/run-9/review')
   })

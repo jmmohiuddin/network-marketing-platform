@@ -159,6 +159,26 @@ describe('VendorAccessPage', () => {
     expect(screen.getByRole('heading', { name: 'Requests waiting for your decision' })).toBeTruthy()
   })
 
+  it('says in one line that vendor staff have no access when nothing waits or is open, without cards or numbered sections', async () => {
+    renderAs(ME, <VendorAccessPage />, fetchByRoute({ 'GET /v1/support-sessions': () => ok([]) }))
+    const status = (await screen.findByText(/No request is waiting and no vendor session is open\./)).closest('[role="status"]')!
+    expect(status.textContent).toContain('Vendor staff have no access to your data right now.')
+    expect(status.textContent).toContain('Your data region: eu.')
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(screen.queryByText('Vendor staff have no standing access to your data')).toBeNull()
+  })
+
+  it('leads with the request that waits, then the open session', async () => {
+    const active = session({ id: 's2', state: 'active', starts_at: '2026-11-12T09:00:00.000Z', ends_at: '2099-01-01T00:00:00.000Z' })
+    renderAs(ME, <VendorAccessPage />, fetchByRoute({
+      'GET /v1/support-sessions': sessionsByState({ requested: [session()], active: [active] }),
+      'GET /v1/support-sessions/s2/log': () => ok([]),
+    }))
+    const status = (await screen.findByText(/1 request is waiting for your decision\./)).closest('[role="status"]')!
+    expect(status.textContent).toContain('1 vendor session is open. First one ends in')
+    expect(status.textContent).not.toContain('no access to your data right now')
+  })
+
   it('counts open sessions and waiting requests and shows the data region', async () => {
     const active = session({ id: 's2', state: 'active', starts_at: '2026-11-12T09:00:00.000Z', ends_at: '2099-01-01T00:00:00.000Z' })
     renderAs(ME, <VendorAccessPage />, fetchByRoute({

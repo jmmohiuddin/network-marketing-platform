@@ -1,16 +1,16 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
-import { RadioGroup } from '../../components/form-field'
+import { Disclosure } from '../../components/disclosure'
 import { LoadingState } from '../../components/states'
 import { useToast } from '../../components/toast'
 import { isApiError } from '../../lib/api'
 import { useResource } from '../../lib/use-resource'
-import { bankBody, bankErrors, taxBody, type BankForm } from '../people/finance-dialogs'
-import { CAPTION, MONO, PAGE_TITLE, Section, TILE } from './blocks'
+import { bankBody, bankFieldsInError, taxBody, type BankField, type BankForm } from './bank-form'
+import { AMOUNT, CAPTION, PAGE_TITLE, Section, StatusText } from './blocks'
 import { errorText, formatMoney } from './format'
 import type { Translate } from './i18n'
 import { useReauth } from './reauth'
@@ -19,12 +19,11 @@ import type { BankDetails, TaxProfile } from './types'
 import { PortalFailure, PortalInput, PortalSelect } from './ui'
 
 // SC-22 payment details and tax profile (FR-DIST-006, D-B5-12/13): masked values only; a change needs the password
-// (or an authenticator code) first; new bank details wait the cooling-off period, a shared account goes to a review.
-// The tax id field names the market pack's format (D-BM-07, "Format: <label>"). No tax-id unmask, W-9/1099 items or
-// certification claims.
+// (or an authenticator code) first; new bank details wait the waiting period, a shared account goes to a review.
+// The bank change is one form (an IBAN is the usual account; a local number is one link away). The tax id field names
+// the market pack's format (D-BM-07, "Format: <label>"). No tax-id unmask, W-9/1099 items or certification claims.
 
-const EMPTY_BANK: BankForm = { scheme: 'iban', account_holder: '', iban: '', bic: '', account_number: '', bank_code: '', contact_email: '' }
-type BankField = 'account_holder' | 'iban' | 'bic' | 'account_number' | 'bank_code'
+const EMPTY_BANK: BankForm = { scheme: 'iban', account_holder: '', iban: '', bic: '', account_number: '', bank_code: '' }
 const BANK_FIELDS: Readonly<Record<BankField, string>> = {
   account_holder: 'bank-holder', iban: 'bank-iban', bic: 'bank-bic', account_number: 'bank-account', bank_code: 'bank-code',
 }
@@ -77,24 +76,17 @@ function BankSection({ bank, confirm, onChanged }: { readonly bank: BankDetails;
       {bank.pending_review !== null && (
         <Banner tone="info" title={t('payment.review_title')}>{t('payment.review_text')}</Banner>
       )}
-      <Section title={t('payment.account_title')} icon="account_balance" testId="card">
+      <Section title={t('payment.account_title')} testId="card">
         {current === null
           ? <p className="font-body-lg text-body-lg text-on-surface-variant">{t('payment.no_bank')}</p>
           : (
-            <dl className={`${TILE} flex flex-col gap-space-sm`}>
-              <div className="flex items-center justify-between gap-space-sm flex-wrap">
-                <dt className={CAPTION}>{t('payment.account')}</dt>
-                <dd className="font-data-mono-md text-data-mono-md text-on-surface">{current.masked}</dd>
+            <div className="flex flex-col gap-0.5">
+              <div className="flex items-baseline justify-between gap-space-sm flex-wrap">
+                <span className={AMOUNT}><span className="sr-only">{t('payment.account')} </span>{current.masked}</span>
+                <StatusText tone={coolingOff ? 'attention' : 'good'} label={coolingOff ? t('payment.waiting_until', { date: words.day(current.cooling_off_until) }) : t('payment.ready')} />
               </div>
-              <div className="flex items-center justify-between gap-space-sm flex-wrap">
-                <dt className={CAPTION}>{t('payment.format')}</dt>
-                <dd className="font-body-lg text-body-lg text-on-surface">{current.scheme === 'iban' ? 'IBAN' : t('payment.local_account')}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-space-sm flex-wrap">
-                <dt className={CAPTION}>{t('payment.recorded')}</dt>
-                <dd className={`${MONO} text-secondary`}>{words.time(current.created_at)}</dd>
-              </div>
-            </dl>
+              <span className={CAPTION}>{t('payment.added', { at: words.day(current.created_at) })}</span>
+            </div>
           )}
         {editing
           ? <BankChange confirm={confirm} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); onChanged() }} />
@@ -109,28 +101,36 @@ function BankSection({ bank, confirm, onChanged }: { readonly bank: BankDetails;
   )
 }
 
-/** Step 1: account format; step 2: the details. Saved after re-authentication (PUT /v1/me/bank-details). */
+/** One form: holder and IBAN (or a local account number and bank code). Saved after re-authentication (PUT /v1/me/bank-details). */
 function BankChange({ confirm, onCancel, onDone }: { readonly confirm: Confirm; readonly onCancel: () => void; readonly onDone: () => void }) {
   const api = useApi()
   const toast = useToast()
   const { words } = usePortal()
   const { t } = words
-  const [step, setStep] = useState<1 | 2>(1)
   const [form, setForm] = useState<BankForm>(EMPTY_BANK)
   const [key, setKey] = useState(() => crypto.randomUUID())
   const [errors, setErrors] = useState<Readonly<Partial<Record<BankField, string>>>>({})
   const [refusal, setRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // The form replaces the button the member tapped: start in its first field.
+  useEffect(() => document.getElementById(BANK_FIELDS.account_holder)?.focus(), [])
   function set(field: keyof BankForm, value: string) {
     setForm((was) => ({ ...was, [field]: value }))
     setKey(crypto.randomUUID()) // other details are another action
   }
+  function swap() {
+    set('scheme', form.scheme === 'iban' ? 'local' : 'iban')
+    setErrors({})
+  }
   async function save(event: FormEvent) {
     event.preventDefault()
-    const found = Object.keys(bankErrors(form)).filter(isBankField).map((field) => [field, t(`payment.invalid.${field}`)] as const)
+    const found = bankFieldsInError(form).map((field) => [field, t(`payment.invalid.${field}`)] as const)
     setErrors(Object.fromEntries(found))
     setRefusal(null)
-    if (found.length > 0) return
+    if (found.length > 0) {
+      document.getElementById(BANK_FIELDS[found[0]![0]])?.focus()
+      return
+    }
     if (!(await confirm())) return
     setBusy(true)
     try {
@@ -152,29 +152,19 @@ function BankChange({ confirm, onCancel, onDone }: { readonly confirm: Confirm; 
     <PortalInput id={BANK_FIELDS[name]} label={label} autoComplete="off" value={form[name]} error={errors[name]} optional={extra.optional}
       inputMode={extra.inputMode} helper={extra.helper} onChange={(event) => set(name, event.target.value)} />
   )
-  if (step === 1) {
-    return (
-      <div className="flex flex-col gap-space-md">
-        <RadioGroup legend={t('payment.account_format')} name="bank-scheme" value={form.scheme} onChange={(value) => set('scheme', value === 'local' ? 'local' : 'iban')}
-          options={[{ value: 'iban', label: 'IBAN', helper: t('payment.iban_helper') }, { value: 'local', label: t('payment.local_option') }]} />
-        <div className="flex flex-col gap-space-xs">
-          <Button variant="primary" size="lg" onClick={() => setStep(2)}>{t('common.continue')}</Button>
-          <Button size="lg" onClick={onCancel}>{t('common.cancel')}</Button>
-        </div>
-      </div>
-    )
-  }
   return (
     <form noValidate onSubmit={save} className="flex flex-col gap-space-md">
       {field('account_holder', t('payment.holder'))}
       {form.scheme === 'iban'
         ? <>{field('iban', 'IBAN', { helper: t('payment.spaces_ignored') })}{field('bic', 'BIC', { optional: true })}</>
         : <>{field('account_number', t('payment.account_number'), { inputMode: 'numeric' })}{field('bank_code', t('payment.bank_code'), { inputMode: 'numeric' })}</>}
+      <Button variant="tertiary" size="lg" className="self-start" onClick={swap}>{form.scheme === 'iban' ? t('payment.use_local') : t('payment.use_iban')}</Button>
       {refusal !== null && <Banner tone="danger" title={t('payment.bank_not_saved')}>{refusal}</Banner>}
       <div className="flex flex-col gap-space-xs">
         <Button type="submit" variant="primary" size="lg" loading={busy}>{t('payment.save_bank')}</Button>
-        <Button size="lg" onClick={() => setStep(1)}>{t('common.back')}</Button>
+        <Button size="lg" onClick={onCancel}>{t('common.cancel')}</Button>
       </div>
+      <p className={CAPTION}>{t('payment.password_first')}</p>
     </form>
   )
 }
@@ -185,21 +175,30 @@ function TaxSection({ tax, confirm, onChanged }: { readonly tax: TaxProfile; rea
   const [editing, setEditing] = useState(false)
   const current = tax.current
   return (
-    <Section title={t('payment.tax_title')} icon="description">
+    <Section title={t('payment.tax_title')}>
       {current === null
         ? <p className="font-body-lg text-body-lg text-on-surface-variant">{t('payment.no_tax')}</p>
         : (
-          <dl className={`${TILE} flex flex-col gap-space-sm`}>
-            <div className="flex items-center justify-between gap-space-sm flex-wrap"><dt className={CAPTION}>{t('payment.residency')}</dt><dd className="font-body-lg text-body-lg text-on-surface">{current.residency ?? '—'}</dd></div>
-            <div className="flex items-center justify-between gap-space-sm flex-wrap"><dt className={CAPTION}>{t('payment.entity')}</dt><dd className="font-body-lg text-body-lg text-on-surface">{entityText(current.entity_type, t)}</dd></div>
-            <div className="flex items-center justify-between gap-space-sm flex-wrap"><dt className={CAPTION}>{t('payment.tax_id')}</dt><dd className="font-data-mono-md text-data-mono-md text-on-surface">{current.tax_id_masked ?? t('payment.not_given')}</dd></div>
-            <div className="flex items-center justify-between gap-space-sm flex-wrap"><dt className={CAPTION}>{t('payment.valid_from')}</dt><dd className={`${MONO} text-secondary`}>{words.time(current.valid_from)}</dd></div>
+          <dl className="flex flex-col divide-y divide-outline-variant/40">
+            <Fact label={t('payment.residency')}>{current.residency ?? '—'}</Fact>
+            <Fact label={t('payment.entity')}>{entityText(current.entity_type, t)}</Fact>
+            <Fact label={t('payment.tax_id')}>{current.tax_id_masked ?? t('payment.not_given')}</Fact>
+            <Fact label={t('payment.valid_from')}>{words.day(current.valid_from)}</Fact>
           </dl>
         )}
       {editing
         ? <TaxChange tax={tax} confirm={confirm} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); onChanged() }} />
         : <Button size="lg" icon="edit" onClick={() => setEditing(true)}>{current === null ? t('payment.add_tax') : t('payment.change_tax')}</Button>}
     </Section>
+  )
+}
+
+function Fact({ label, children }: { readonly label: string; readonly children: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-space-sm py-space-sm">
+      <dt className={CAPTION}>{label}</dt>
+      <dd className="font-body-lg text-body-lg text-on-surface text-right break-words tabular-nums">{children}</dd>
+    </div>
   )
 }
 
@@ -218,6 +217,7 @@ function TaxChange({ tax, confirm, onCancel, onDone }: {
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({})
   const [refusal, setRefusal] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useEffect(() => document.getElementById('tax-residency')?.focus(), [])
   function set(field: keyof typeof form, value: string) {
     setForm((was) => ({ ...was, [field]: value }))
     setKey(crypto.randomUUID())
@@ -234,7 +234,11 @@ function TaxChange({ tax, confirm, onCancel, onDone }: {
     if (Object.keys(found).length === 0 && taxBody(form, current) === null) found.residency = t('payment.nothing_to_change')
     setErrors(found)
     setRefusal(null)
-    if (Object.keys(found).length > 0) return
+    if (Object.keys(found).length > 0) {
+      const first = found.residency !== undefined ? 'tax-residency' : found.entity_type !== undefined ? 'tax-entity' : 'tax-id'
+      document.getElementById(first)?.focus()
+      return
+    }
     if (!(await confirm())) return
     setBusy(true)
     try {
@@ -274,27 +278,27 @@ function History({ bank, tax }: { readonly bank: BankDetails; readonly tax: TaxP
   const { t } = words
   if (bank.history.length === 0 && tax.history.length === 0) return null
   return (
-    <Section title={t('payment.history')} icon="history">
-      <ul className="flex flex-col gap-space-xs">
+    <Disclosure summary={t('payment.history')}>
+      <ul className="flex flex-col divide-y divide-outline-variant/40">
         {bank.history.map((row) => (
-          <li key={`bank-${row.created_at}`} className={`${TILE} flex flex-col gap-0.5`}>
+          <li key={`bank-${row.created_at}`} className="flex flex-col gap-0.5 py-space-sm first:pt-0">
             <span className="font-body-lg text-body-lg text-on-surface break-words">{t('payment.history_account', { masked: row.masked })}</span>
             <span className={CAPTION}>
-              {t(row.created_via === 'self' ? 'payment.entered_by_you' : 'payment.recorded_by_company', { at: words.time(row.created_at), replaced: words.time(row.superseded_at) })}
+              {t(row.created_via === 'self' ? 'payment.entered_by_you' : 'payment.recorded_by_company', { at: words.day(row.created_at), replaced: words.day(row.superseded_at) })}
             </span>
           </li>
         ))}
         {tax.history.map((row) => (
-          <li key={`tax-${row.id}`} className={`${TILE} flex flex-col gap-0.5`}>
+          <li key={`tax-${row.id}`} className="flex flex-col gap-0.5 py-space-sm first:pt-0">
             <span className="font-body-lg text-body-lg text-on-surface break-words">
               {t('payment.history_tax', { residency: row.residency ?? '—', entity: entityText(row.entity_type, t), tax_id: row.tax_id_masked ?? t('payment.no_tax_id') })}
             </span>
             <span className={CAPTION}>
-              {row.valid_to === null ? t('payment.from', { from: words.time(row.valid_from) }) : t('payment.from_to', { from: words.time(row.valid_from), to: words.time(row.valid_to) })}
+              {row.valid_to === null ? t('payment.from', { from: words.day(row.valid_from) }) : t('payment.from_to', { from: words.day(row.valid_from), to: words.day(row.valid_to) })}
             </span>
           </li>
         ))}
       </ul>
-    </Section>
+    </Disclosure>
   )
 }

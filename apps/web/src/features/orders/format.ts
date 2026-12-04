@@ -38,6 +38,11 @@ export function volumesText(volumes: Volumes | undefined, minorUnit: number | un
   return entries.length === 0 ? '—' : entries.map(([measure, minor]) => `${value(minor)} ${measure}`).join(' · ')
 }
 
+/** The time of day of an instant in the viewer's zone ("9:05 AM"): the date is shown beside it, on its own line. */
+export function timeText(value: string): string {
+  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(value))
+}
+
 export const PURPOSE_LABELS: Readonly<Record<Purpose, string>> = {
   resale: 'Resale', personal: 'Personal use', unspecified: 'Not given', customer: 'Customer purchase',
 }

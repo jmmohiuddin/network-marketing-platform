@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { DataTable, type DataTableColumn } from '../../components/data-table'
+import { Disclosure } from '../../components/disclosure'
 import { Drawer } from '../../components/drawer'
 import { FiltersBar, type FilterChip } from '../../components/filters-bar'
 import { Select } from '../../components/form-field'
@@ -134,20 +135,23 @@ export function JournalTab({ marketId, money, periods, params, update, opening, 
   })
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-space-sm">
-        <SavedViewsBar list="ledger_entries" current={{ filters: Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined)), columns, sort }}
-          activeId={params.get('view')} applyDefault={opening} onApply={apply} />
-        <div className="flex flex-wrap items-end gap-space-xs">
-          <div className="w-56"><Select label="Sort" value={sort} options={SORT_OPTIONS} onChange={(event) => change({ sort: event.target.value })} /></div>
-          <ColumnChooser options={COLUMN_OPTIONS} selected={columns} onApply={(next) => change({ columns: next.join(',') })} />
-          {can('ledger.export') && <ListExport label="Export CSV" path="/v1/ledger/entries/export" query={{ ...query, columns: columns.join(',') }} filename="ledger-entries.csv" />}
-        </div>
-      </div>
-      <FiltersBar label="Filter journal entries" chips={chips} onClear={() => change({ period: null, origin: null })}>
+      <FiltersBar label="Filter journal entries" collapseOnPhone chips={chips} onClear={() => change({ period: null, origin: null })}>
         {periods.length > 0 && <Select label="Period" value={period} options={periodOptions} onChange={(event) => change({ period: event.target.value })} />}
         <Select label="Origin" value={origin} options={ORIGIN_OPTIONS} onChange={(event) => change({ origin: event.target.value })} />
         {!can('period.read') && <p className="font-caption text-caption text-secondary">Filtering by period needs read access to periods.</p>}
       </FiltersBar>
+      {/* Saved views, sort, columns and the CSV export: one closed row, not six controls above the table. */}
+      <Disclosure summary="View options" meta={`${SORT_OPTIONS.find((option) => option.value === sort)?.label ?? ''} · ${columns.length} columns`}>
+        <div className="flex flex-wrap items-end justify-between gap-space-sm">
+          <SavedViewsBar list="ledger_entries" current={{ filters: Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined)), columns, sort }}
+            activeId={params.get('view')} applyDefault={opening} onApply={apply} />
+          <div className="flex flex-wrap items-end gap-space-xs">
+            <div className="w-56"><Select label="Sort" value={sort} options={SORT_OPTIONS} onChange={(event) => change({ sort: event.target.value })} /></div>
+            <ColumnChooser options={COLUMN_OPTIONS} selected={columns} onApply={(next) => change({ columns: next.join(',') })} />
+            {can('ledger.export') && <ListExport label="Export CSV" path="/v1/ledger/entries/export" query={{ ...query, columns: columns.join(',') }} filename="ledger-entries.csv" />}
+          </div>
+        </div>
+      </Disclosure>
       <EntriesTable key={JSON.stringify(query)} query={query} columns={columns} money={money} periodLabel={periodLabel} onOpen={(id) => update({ entry: id })} />
       {entryId !== null && <EntryDrawer entryId={entryId} money={money} periodLabel={periodLabel} onClose={() => update({ entry: null })} />}
     </>

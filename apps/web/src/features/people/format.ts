@@ -50,9 +50,14 @@ export function servicingSource(source: string): string {
   return SERVICING_SOURCES[source] ?? source
 }
 
-/** "Ada Lovelace (DIST-1)", or the reference alone when the participant has no name. */
+/** "Ada Lovelace (DIST-1)", or the reference alone when the participant has no name or the name is the reference. */
 export function participantName(participant: { readonly display_name: string | null; readonly external_ref: string }): string {
-  return participant.display_name === null ? participant.external_ref : `${participant.display_name} (${participant.external_ref})`
+  return participant.display_name === null || participant.display_name === participant.external_ref ? participant.external_ref : `${participant.display_name} (${participant.external_ref})`
+}
+
+/** A participant type by its name; the code in brackets only when it says something the name does not ("FXDIST", not "FXDIST (FXDIST)"). */
+export function typeLabel(type: { readonly code: string; readonly name: string }): string {
+  return type.name === type.code ? type.name : `${type.name} (${type.code})`
 }
 
 /** Valid range of an effective-dated row: "from – to" or "from – now". */

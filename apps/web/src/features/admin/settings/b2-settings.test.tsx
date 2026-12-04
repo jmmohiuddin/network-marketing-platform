@@ -2,7 +2,7 @@
 import '../../../test/dom'
 import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiError, json, ok } from '../../../test/fetch'
 import { adminMe, bodyOf, callsTo, fetchByRoute, headerOf, renderAs } from '../test-support'
 import { countText } from './agreements'
@@ -14,6 +14,9 @@ import type { AgreementVersion, ChangeRequest, ParticipantType } from './types'
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), params: new URLSearchParams() }))
 vi.mock('next/navigation', () => ({ useRouter: () => router, usePathname: () => '/settings', useSearchParams: () => router.params }))
+afterEach(() => {
+  router.params = new URLSearchParams()
+})
 
 const ADMIN = adminMe({ permissions: ['settings.manage', 'market.manage'] })
 const DPO = adminMe({ user: { id: '00000000-0000-4000-8000-0000000000d1', email: 'dee@acme.example', display_name: 'Dee DPO' }, permissions: ['privacy.manage', 'participant.read'] })
@@ -53,7 +56,7 @@ const VERSION: AgreementVersion = {
 
 const VISIBILITY_REQUEST: ChangeRequest = {
   id: '0f000000-0000-4000-8000-0000000000aa', key: 'genealogy.visibility_policy', value: { named_depth: 1, contact_for_personally_sponsored: false },
-  effective_from: '2026-12-01T00:00:00.000Z', reason: 'Privacy review', base_version: 3, state: 'pending',
+  effective_from: '2099-01-01T00:00:00.000Z', reason: 'Privacy review', base_version: 3, state: 'pending',
   requested_by: { id: ADMIN.user.id, display_name: 'Ada Admin' }, requested_at: '2026-11-17T09:00:00.000Z', decided_by: null, decided_at: null,
   decision_reason: null, version: null, eligible_approvers: [DEE], no_eligible_approver: false,
 }
@@ -84,10 +87,10 @@ describe('SC-29 B2 policy cards', () => {
     expect(within(width).getAllByText(/Retired: set on the plan version/).length).toBeGreaterThan(0)
     expect(within(width).queryByRole('button', { name: 'Change placement width' })).toBeNull()
     const visibility = screen.getByTestId('visibility-policy')
-    expect(within(visibility).getByText('Platform safe default in force')).toBeTruthy()
-    // In the narrow side card the value stacks under the title at every width, never beside it (BUG-069).
-    expect(within(visibility).getByRole('heading', { name: 'Downline depth masking' }).closest('li')!.className).not.toContain('md:flex-row')
-    expect(crediting.className).toContain('md:flex-row')
+    expect(within(visibility).getByText('Platform default')).toBeTruthy()
+    expect(within(visibility).getByText('Names 1 level down; contact of personally sponsored hidden.')).toBeTruthy()
+    // Retired settings sit together in one collapsed group, after the live ones.
+    expect(within(crediting.closest('details')!).getByText('Retired settings')).toBeTruthy()
     // Must-not-implement items of SC-29 (PLAN B2 5).
     expect(screen.queryByText(/Prospect Data Ownership|retention|Revert|rollback/i)).toBeNull()
   })
@@ -97,7 +100,7 @@ describe('SC-29 B2 policy cards', () => {
     const fetchMock = routes({ 'PUT /v1/settings/genealogy.visibility_policy': () => json(202, { data: { change_request: VISIBILITY_REQUEST }, meta: { latest_version: 3 } }) })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Change downline depth masking' }))
-    const dialog = screen.getByRole('dialog', { name: 'Save new version with effective date' })
+    const dialog = screen.getByRole('dialog', { name: 'Change downline depth masking' })
     expect(within(dialog).getByText('Needs DPO approval')).toBeTruthy()
     await user.type(within(dialog).getByLabelText('Levels shown by name'), '2')
     await user.type(within(dialog).getByLabelText('Reason for the change'), 'Privacy review')
@@ -152,6 +155,7 @@ describe('SC-29 B2 policy cards', () => {
 describe('SC-29 participant types', () => {
   it('proposes a type with its fixed flags and an Idempotency-Key; the proposer may withdraw, never approve', async () => {
     const user = userEvent.setup()
+    router.params = new URLSearchParams('tab=types')
     const fetchMock = routes({ 'POST /v1/participant-types': () => ok(type({ id: 't2', code: 'RETAIL' }), 201) })
     renderAs(ADMIN, <SettingsPage />, fetchMock)
     const row = (await screen.findByText('Distributor')).closest('tr')!

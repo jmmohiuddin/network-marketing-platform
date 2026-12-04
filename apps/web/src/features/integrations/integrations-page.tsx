@@ -1,11 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import { Banner } from '../../components/banner'
 import { Button } from '../../components/button'
-import { KpiCard } from '../../components/kpi-card'
 import { PageHeader } from '../../components/page-header'
 import { TabPanel, Tabs } from '../../components/tabs'
 import { useToast } from '../../components/toast'
+import { countLabel } from '../../lib/format'
 import { isNotAvailable } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { useResource } from '../../lib/use-resource'
@@ -19,7 +20,7 @@ import { ExportsTab } from './exports-tab'
 import type { ProviderRecord } from '../markets/types'
 import { HealthTab } from './health-tab'
 import { PayoutProvidersTab } from './payout-providers-tab'
-import { failingEndpointCount, usableKeyCount } from './format'
+import { failingEndpointCount } from './format'
 import { CreateServiceAccountDialog } from './key-dialogs'
 import { CONNECTORS_PATH, SERVICE_ACCOUNTS_PATH, WEBHOOK_ENDPOINTS_PATH, type Connector, type IssuedSecret, type ServiceAccount, type WebhookEndpoint } from './types'
 import { OneTimeSecretDialog } from './ui'
@@ -34,31 +35,13 @@ type PageDialog = { readonly kind: FormKind } | { readonly kind: 'secret'; reado
 
 const paged = (list: PagedList<unknown>) => list.pagination.hasNext || list.pagination.hasPrevious
 
-/** KPI value of a loaded list; null (shown as "—") while loading or after an error. */
-function countOf<T>(list: PagedList<T>, count: (rows: readonly T[]) => number): string | null {
-  return list.loading || list.error !== null ? null : String(count(list.rows))
-}
-
-/** sc_13 telemetry cards, from real counts only (FE-38: per loaded page when the list has more pages). */
-function IntegrationKpis({ accounts, endpoints }: { readonly accounts: PagedList<ServiceAccount>; readonly endpoints: PagedList<WebhookEndpoint> }) {
-  const scope = (list: PagedList<unknown>, all: string) => (paged(list) ? 'On this page of the list' : all)
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-space-md" data-testid="kpis">
-      <KpiCard label="Usable API keys" icon="vpn_key" value={countOf(accounts, usableKeyCount)} detail={scope(accounts, 'Active or in a rotation grace period')} />
-      <KpiCard label="Service accounts" icon="smart_toy" value={countOf(accounts, (rows) => rows.length)} detail={scope(accounts, 'Systems with API access')} />
-      <KpiCard label="Webhook endpoints" icon="webhook" value={countOf(endpoints, (rows) => rows.filter((endpoint) => endpoint.state === 'active').length)} detail={scope(endpoints, 'Active, receiving events')} />
-      <KpiCard label="Endpoints failing" icon="sync_problem" value={countOf(endpoints, failingEndpointCount)} detail={scope(endpoints, 'Latest attempt failed or was given up')} />
-    </div>
-  )
-}
-
 /** PLAN B6 §5 SC-13 Exports tab: every /v1/exports route needs export.full for all markets (tenant-wide data). */
 function useExportsTab() {
   const { me } = useSession()
   return marketScope(me, 'export.full') === 'all' ? [{ id: 'exports', label: 'Exports' }] : []
 }
 
-const HEADER_SUMMARY = 'API keys for the systems that read your data, webhooks that tell your systems when something happens, the storefronts that send orders, the payout providers that pay participants and full exports of your data.'
+const HEADER_SUMMARY = 'API access, webhooks, storefront connectors, payout providers and data exports.'
 
 /** integration.read without integration.manage (Commission analyst): sync health (PLAN B2 2.7) and the payout providers, read-only (PLAN B4 2.3). */
 function HealthOnlyPage() {
@@ -72,8 +55,8 @@ function HealthOnlyPage() {
   return (
     <>
       <PageHeader title="Integrations" summary="How current the orders from each storefront and API source are, and the payout providers that pay participants." />
-      <div>
-        <Tabs label="Integrations" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} />
+      <div data-testid="card">
+        <Tabs label="Integrations" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} phoneSelect />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
           {tab === 'health' && <HealthTab />}
           {tab === 'payout-providers' && <PayoutProvidersTab providers={payoutProviders} />}
@@ -104,9 +87,9 @@ function ManagedIntegrationsPage() {
   const [dialog, setDialog] = useState<PageDialog | null>(null)
   const known = (list: PagedList<unknown>) => !list.loading && list.error === null && !paged(list)
   const tabs = [
-    { id: 'api-keys', label: 'Public API keys', ...(known(accounts) ? { count: accounts.rows.length } : {}) },
-    { id: 'webhooks', label: 'Webhook subscriptions', ...(known(endpoints) ? { count: endpoints.rows.length } : {}) },
-    { id: 'connectors', label: 'Storefront connectors', ...(connectors.data === null ? {} : { count: connectors.data.length }) },
+    { id: 'api-keys', label: 'API keys', ...(known(accounts) ? { count: accounts.rows.length } : {}) },
+    { id: 'webhooks', label: 'Webhooks', ...(known(endpoints) ? { count: endpoints.rows.length } : {}) },
+    { id: 'connectors', label: 'Storefronts', ...(connectors.data === null ? {} : { count: connectors.data.length }) },
     { id: 'payout-providers', label: 'Payout providers', ...(payoutProviders.data === null ? {} : { count: payoutProviders.data.length }) },
     { id: 'health', label: 'Sync health' },
     ...useExportsTab(),
@@ -114,6 +97,7 @@ function ManagedIntegrationsPage() {
   const [tab, selectTab] = useTabParam(tabs)
   const failure = [accounts.error, endpoints.error].find(isNotAvailable)
   if (failure !== undefined) return <LoadFailure error={failure} onRetry={accounts.reload} />
+  const failing = endpoints.loading || endpoints.error !== null ? 0 : failingEndpointCount(endpoints.rows)
   const close = () => setDialog(null)
   const primaries: Readonly<Record<string, { readonly label: string; readonly kind: FormKind }>> = {
     'api-keys': { label: 'Create service account', kind: 'account' },
@@ -130,13 +114,19 @@ function ManagedIntegrationsPage() {
         summary={HEADER_SUMMARY}
         actions={readOnly ? undefined : primary}
       />
-      <IntegrationKpis accounts={accounts} endpoints={endpoints} />
-      <div>
-        <Tabs label="Integrations" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} />
+      {/* Nothing to say while all is well; one alert when an endpoint fails, with the way to it. */}
+      {failing > 0 && tab !== 'webhooks' && (
+        <Banner tone="warning" title={`${countLabel(failing, 'webhook endpoint is', 'webhook endpoints are')} failing${paged(endpoints) ? ' on this page' : ''}`}
+          action={<Button onClick={() => selectTab('webhooks')}>Review webhooks</Button>}>
+          The latest attempt to call {failing === 1 ? 'it' : 'them'} failed or was given up. Events for {failing === 1 ? 'it' : 'them'} are not arriving.
+        </Banner>
+      )}
+      <div data-testid="card">
+        <Tabs label="Integrations" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} phoneSelect />
         <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
-          {tab === 'api-keys' && <ApiKeysTab accounts={accounts} onChanged={accounts.reload} />}
-          {tab === 'webhooks' && <WebhooksTab endpoints={endpoints} onChanged={endpoints.reload} />}
-          {tab === 'connectors' && <ConnectorsTab connectors={connectors} adding={dialog?.kind === 'connector'} onAddClosed={close} />}
+          {tab === 'api-keys' && <ApiKeysTab accounts={accounts} onChanged={accounts.reload} onCreate={() => setDialog({ kind: 'account' })} />}
+          {tab === 'webhooks' && <WebhooksTab endpoints={endpoints} onChanged={endpoints.reload} onAdd={() => setDialog({ kind: 'endpoint' })} />}
+          {tab === 'connectors' && <ConnectorsTab connectors={connectors} adding={dialog?.kind === 'connector'} onAddClosed={close} onAdd={() => setDialog({ kind: 'connector' })} />}
           {tab === 'payout-providers' && <PayoutProvidersTab providers={payoutProviders} />}
           {tab === 'health' && <HealthTab />}
           {tab === 'exports' && <ExportsTab />}

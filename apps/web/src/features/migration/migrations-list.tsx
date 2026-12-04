@@ -15,6 +15,7 @@ import { errorMessage } from '../../lib/messages'
 import { useSession } from '../../lib/session'
 import { useResource } from '../../lib/use-resource'
 import { tableError, usePagedList } from '../admin/resource'
+import { pageBar } from '../people/ui'
 import { FormDialog } from '../admin/form-dialog'
 import { periodRange } from '../data/format'
 import type { Batch } from '../data/types'
@@ -119,39 +120,45 @@ export function MigrationsList() {
   const { can, readOnly } = useSession()
   const list = usePagedList<Migration>(MIGRATIONS_PATH)
   const markets = useResource<Market[]>(MARKETS_PATH)
+  // The path is upload, load, then start: "New migration" is the primary action only once a loaded migration batch exists.
+  const loaded = useResource<Batch[]>(can('migration.manage') ? '/v1/imports' : null, { kind: 'migration', state: 'loaded', limit: 1 })
   const [creating, setCreating] = useState(false)
   if (!can('migration.manage') && !can('migration.signoff')) return <NotAvailable />
   const zone = (id: string) => markets.data?.find((m) => m.id === id)?.time_zone
   const mayCreate = !readOnly && can('migration.manage')
+  const ready = (loaded.data ?? []).length > 0
   return (
     <div className="flex flex-col gap-space-md">
       <PageHeader
         title="Migrations"
         summary="A market in implementation takes its legacy history once: apply a migration batch, post the opening balances, compare a parallel run and sign it off before the first commit."
         actions={<>
-          {mayCreate && <LinkButton href="/imports/new?kind=migration" icon="cloud_upload">Upload migration batch</LinkButton>}
-          {mayCreate && <Button variant="primary" icon="add_circle" data-testid="primary-action" onClick={() => setCreating(true)}>New migration</Button>}
+          {mayCreate && <LinkButton href="/imports/new?kind=migration" icon="cloud_upload" variant={ready ? 'secondary' : 'primary'} data-testid={ready ? undefined : 'primary-action'}>Upload migration batch</LinkButton>}
+          {mayCreate && <Button variant={ready ? 'primary' : 'secondary'} icon="add_circle" data-testid={ready ? 'primary-action' : undefined} onClick={() => setCreating(true)}>New migration</Button>}
         </>}
       />
-      <TableSection first title="Migrations" summary="One migration per market; a draft can be cancelled, an applied one cannot be undone.">
+      <TableSection first title="All migrations" summary="One migration per market; a draft can be cancelled, an applied one cannot be undone.">
         <DataTable
           bare
           stackOnPhone
           caption="Migrations, newest first"
+          rowHref={(m) => migrationPage(m.id)}
           columns={[
-            { key: 'market', header: 'Market', cell: (m) => <span className="font-data-mono-sm text-data-mono-sm font-bold text-primary">{m.market.code}</span> },
+            { key: 'market', header: 'Market', cell: (m) => <span className="font-data-mono-sm text-data-mono-sm font-bold">{m.market.code}</span> },
             { key: 'state', header: 'State', cell: (m) => <StatusBadge state={STATE_BADGES[m.state]} label={STATE_LABELS[m.state]} /> },
             { key: 'batch', header: 'Batch', cell: (m) => periodRange(m.batch.period_from, m.batch.period_to) },
             { key: 'cutover', header: 'Cutover period', cell: (m) => periodText(m.cutover_period, zone(m.market.id)) },
             { key: 'created', header: 'Created', cell: (m) => formatDateTime(m.created_at) },
-            { key: 'actions', header: 'Actions', align: 'end', cell: (m) => <LinkButton size="sm" icon="visibility" href={migrationPage(m.id)} aria-label={`Open migration ${m.market.code}`}>Open</LinkButton> },
           ]}
           rows={list.rows}
           rowKey={(m) => m.id}
           loading={list.loading}
           error={tableError(list)}
-          empty={{ title: 'No migration yet. Upload a migration batch, load it, then start a migration.' }}
-          pagination={list.pagination}
+          empty={{
+            title: 'No migration yet.', icon: 'move_up',
+            description: <ol className="list-decimal text-left pl-space-md"><li>Upload a migration batch.</li><li>Load it (a mapping must be approved first).</li><li>Start the migration from the loaded batch.</li></ol>,
+          }}
+          pagination={pageBar(list)}
         />
       </TableSection>
       {creating && <NewMigrationDialog onClose={() => setCreating(false)} />}

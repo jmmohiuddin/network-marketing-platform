@@ -70,7 +70,11 @@ describe('QualificationPage (SC-43)', () => {
   it('shows the latest committed measures, the matrix with run links, and compares two periods', async () => {
     const fetchMock = routes([M2, M3])
     renderAs(ANALYST, <QualificationPage participantId="par-c" />, fetchMock)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Rank and qualification: Cleo C' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Rank and qualification' })).toBeTruthy()
+    // Who it is about is the quiet line under the title, with breadcrumbs back to the participant.
+    const header = screen.getByRole('banner')
+    expect(within(header).getByText('Cleo C')).toBeTruthy()
+    expect(within(header).getByRole('link', { name: 'DE-C' }).getAttribute('href')).toBe('/people/par-c')
     const metrics = await screen.findByTestId('metrics')
     expect(metrics.textContent).toContain((20000).toLocaleString())
     const matrix = screen.getByRole('table', { name: 'Qualification by committed period' })
@@ -78,10 +82,27 @@ describe('QualificationPage (SC-43)', () => {
     expect(matrix.textContent).toContain('main: none')
     expect(matrix.textContent).toContain((30000).toLocaleString())
     expect(matrix.textContent).not.toContain('300.00')
+    // The measures are one line per period, not a column each.
+    expect(within(matrix).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Period', 'Committed run', 'Paid-as', 'Title', 'Measures', 'Details'])
+    expect(matrix.textContent).toContain(`gv ${(20000).toLocaleString()} · pv 0`)
     const compare = screen.getByTestId('compare')
     expect(within(compare).getAllByText('Changed').length).toBeGreaterThan(0)
     expect(screen.getByTestId('primary-action').getAttribute('href')).toBe('/genealogy?root=pos-c')
     expect(screen.getByRole('heading', { level: 2, name: `Latest committed period: ${periodName(M2.period.starts_at, M2.period.ends_at, 'Europe/Berlin')}` })).toBeTruthy()
+  })
+
+  it('opens the rest of a period\'s state (carry, counters, flags, banked, grace) in a drawer', async () => {
+    const user = userEvent.setup()
+    renderAs(ANALYST, <QualificationPage participantId="par-c" />, routes([M2, M3]))
+    const matrix = await screen.findByRole('table', { name: 'Qualification by committed period' })
+    const name = periodName(M2.period.starts_at, M2.period.ends_at, 'Europe/Berlin')
+    expect(within(matrix).queryByText('Carry')).toBeNull()
+    // The calendar (and so the period's name in its zone) arrives with the period list: wait for it.
+    await user.click(await within(matrix).findByRole('button', { name: `Details of ${name}` }))
+    const drawer = await screen.findByRole('dialog', { name: `Qualification state: ${name}` })
+    const facts = within(drawer).getByTestId('state-details')
+    expect(facts.textContent).toContain(`Carrygv ${(1500).toLocaleString()} (1 held)`)
+    for (const label of ['Paid-as', 'Title', 'Carry', 'Counters', 'Flags', 'Banked', 'Grace used']) expect(within(facts).getByText(label)).toBeTruthy()
   })
 
   it('reads measure kinds from the plan version and shows volumes in the market’s decimals (BUG-090)', async () => {

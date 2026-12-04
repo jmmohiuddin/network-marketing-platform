@@ -4,21 +4,17 @@ import { useId, useState, type FormEvent } from 'react'
 import { useApi } from '../../components/api-provider'
 import { Button } from '../../components/button'
 import { ErrorSummary, type SummaryItem } from '../../components/error-summary'
-import { Checkbox } from '../../components/form-field'
 import { Icon } from '../../components/icon'
 import { Modal } from '../../components/modal'
 import { useToast } from '../../components/toast'
 import { newIdempotencyKey } from '../../lib/api'
-import { formatDateTime } from '../../lib/format'
+import { countLabel, formatDateTime } from '../../lib/format'
 import type { Market } from '../../lib/markets'
 import { summaryOf } from '../admin/form-dialog'
 import { withApprovers } from '../admin/settings/labels'
 import { exceptionText, marketMoney, supersededText } from './format'
+import { AckBox } from './review-tabs'
 import type { RunDetail, RunReview } from './types'
-
-const TILE = 'bg-surface-container-lowest p-space-sm rounded shadow-sm min-w-0'
-const TILE_LABEL = 'font-caption text-caption text-secondary block'
-const TILE_VALUE = 'font-data-mono-md text-data-mono-md text-on-surface font-bold block pt-1 break-words'
 
 interface CommitDialogProps {
   readonly run: RunDetail
@@ -34,7 +30,7 @@ interface CommitDialogProps {
 }
 
 /**
- * sc_02 commit dialog (FR-COMP-006, API-20): totals, one acknowledgement per blocking exception, then POST commit.
+ * sc_02 commit dialog (FR-COMP-006, API-20): one totals sentence, one acknowledgement per blocking exception, then POST commit.
  * The API asks for a fresh second factor (TOTP step-up, handled by ApiProvider) and refuses the preparer (SoD, with
  * the people who can commit named). One Idempotency-Key per identical body.
  */
@@ -47,7 +43,6 @@ export function CommitDialog({ run, review, period, market, withheld, acknowledg
   const [attempt, setAttempt] = useState<{ readonly key: string; readonly body: string } | null>(null)
   const blocking = review.exceptions.filter((exception) => exception.blocking)
   const totals = review.totals.current
-  const adjustments = review.adjustments.reduce((sum, row) => sum + BigInt(row.amount_minor), 0n).toString()
   const gross = marketMoney(totals.gross_minor, market)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -89,23 +84,17 @@ export function CommitDialog({ run, review, period, market, withheld, acknowledg
             Prepared by <strong className="font-semibold">{run.prepared_by.display_name ?? 'another user'}</strong> on {formatDateTime(run.finished_at)}. You did not prepare or request this run, so you may commit it.
           </p>
         </div>
-        <section className="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-space-sm" aria-labelledby={`${formId}-totals`}>
-          <h3 id={`${formId}-totals`} className="font-caption text-caption text-secondary uppercase font-semibold tracking-wide">Run totals</h3>
-          <dl className={`grid grid-cols-2 ${withheld === null ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-space-sm`}>
-            <div className={TILE}><dt className={TILE_LABEL}>Gross</dt><dd className={TILE_VALUE}>{gross}</dd></div>
-            <div className={TILE}><dt className={TILE_LABEL}>Lines</dt><dd className={TILE_VALUE}>{totals.line_count.toLocaleString()}</dd></div>
-            <div className={TILE}><dt className={TILE_LABEL}>Payees</dt><dd className={TILE_VALUE}>{totals.payee_count.toLocaleString()}</dd></div>
-            <div className={TILE}><dt className={TILE_LABEL}>Adjustments</dt><dd className={TILE_VALUE}>{marketMoney(adjustments, market)}</dd></div>
-            {withheld !== null && <div className={TILE}><dt className={TILE_LABEL}>Withheld</dt><dd className={TILE_VALUE}>{marketMoney(withheld, market)}</dd></div>}
-          </dl>
-        </section>
+        {/* One sentence instead of the five totals tiles the review page shows right behind this dialog. */}
+        <p className="font-body-md text-body-md text-on-surface" data-testid="commit-summary">
+          Commit <strong className="font-semibold">{gross}</strong> to {countLabel(totals.payee_count, 'payee')} ({countLabel(totals.line_count, 'line')}{withheld === null ? '' : `, ${marketMoney(withheld, market)} withheld`}).
+        </p>
         <fieldset className="flex flex-col gap-space-xs min-w-0">
           <legend className="font-caption text-caption uppercase tracking-wider font-semibold text-secondary mb-space-xs">
             Blocking exceptions ({blocking.filter((exception) => acknowledged.has(exception.id)).length} of {blocking.length} acknowledged)
           </legend>
           {blocking.length === 0 ? <p className="font-body-sm text-body-sm text-secondary">No exception blocks this commit.</p> : blocking.map((exception) => (
-            <Checkbox key={exception.id} id={`ack-${exception.id}`} className="p-space-sm rounded bg-surface-container-lowest shadow-sm" label={exceptionText(exception)}
-              checked={acknowledged.has(exception.id)} onChange={(event) => onAcknowledge(exception.id, event.target.checked)} />
+            <AckBox key={exception.id} id={`ack-${exception.id}`} className="p-space-sm rounded bg-surface-container-lowest shadow-sm" label={exceptionText(exception)}
+              checked={acknowledged.has(exception.id)} onChange={(on) => onAcknowledge(exception.id, on)} />
           ))}
         </fieldset>
         <div className="p-space-md rounded-lg bg-error-container/30 flex items-start gap-space-md">

@@ -14,6 +14,8 @@ export interface ParticipantRow {
   readonly market: { readonly id: string; readonly code: string }
   readonly current_type: { readonly code: string; readonly name: string } | null
   readonly status: 'active' | 'merged'
+  /** Set once the participant's personal data was erased (already in the list response). */
+  readonly pseudonymised_at?: string | null
   readonly enrolled_at: string
   readonly positions: { readonly count: number; readonly active: number }
 }

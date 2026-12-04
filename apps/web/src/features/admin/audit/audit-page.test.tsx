@@ -47,9 +47,10 @@ describe('AuditPage', () => {
       'GET /v1/users': () => ok([{ id: other.actor_id, email: 'bo@acme.example', display_name: null, state: 'active', roles: [] }]),
     })
     renderAs(adminMe(), <AuditPage />, fetchMock)
-    expect(await screen.findByText('bo@acme.example')).toBeTruthy()
-    expect(screen.getByText('Ada Admin (ada@acme.example)')).toBeTruthy()
-    expect(screen.getByText('Vendor user 7733a8df')).toBeTruthy()
+    const table = await screen.findByRole('table', { name: /All events/ })
+    expect(await within(table).findByText('bo@acme.example')).toBeTruthy()
+    expect(within(table).getByText('Ada Admin (ada@acme.example)')).toBeTruthy()
+    expect(within(table).getByText('Vendor user 7733a8df')).toBeTruthy()
     expect(callsTo(fetchMock, 'GET', '/v1/users')[0]?.[0]).toContain('limit=200')
   })
 
@@ -62,6 +63,10 @@ describe('AuditPage', () => {
     const user = userEvent.setup()
     renderAs(adminMe(), <AuditPage />, fetchByRoute({ 'GET /v1/audit-events': () => ok([]) }))
     expect(await screen.findByText('No events recorded yet.')).toBeTruthy()
+    // The object fields are behind "More filters"; Search is the page's primary action.
+    expect(screen.queryByLabelText(/Object ID/)).toBeNull()
+    expect(screen.getByTestId('primary-action').textContent).toContain('Search')
+    await user.click(screen.getByRole('button', { name: 'More filters' }))
     await user.type(screen.getByLabelText(/Object ID/), '42')
     await user.click(screen.getByRole('button', { name: 'Search' }))
     expect(screen.getByRole('alert').textContent).toContain('Enter a full ID')
@@ -123,17 +128,77 @@ describe('AuditPage', () => {
     expect((await screen.findByText('The audit chain is broken')).closest('[role="alert"]')?.textContent).toContain('breaks at event 7')
   })
 
-  it('shows the chain state cards as not verified until the verification runs, then its result', async () => {
+  it('says once that the chain is not verified, then states the result in one banner and can verify again', async () => {
     const user = userEvent.setup()
-    renderAs(adminMe(), <AuditPage />, fetchByRoute({
+    const fetchMock = fetchByRoute({
       'GET /v1/audit-events': () => ok([EVENT]),
       'GET /v1/audit-chain/verification': () => ok({ intact: true, first_broken_seq: null, events: '1200', verified_at: '2026-11-12T09:00:00.000Z' }),
-    }))
-    expect(screen.getByText('Not verified in this view yet. Run the verification to check every event.')).toBeTruthy()
+    })
+    renderAs(adminMe(), <AuditPage />, fetchMock)
+    expect(screen.getByText('Chain not verified in this view. Run the verification to check every event.')).toBeTruthy()
+    // No count cards: the one statement of the result is the banner.
+    expect(screen.queryByText('Hash-chain state')).toBeNull()
     await user.click(await screen.findByRole('button', { name: 'Verify audit chain' }))
-    expect(await screen.findByText('Intact')).toBeTruthy()
-    expect(screen.getByText('1,200')).toBeTruthy()
-    expect(screen.getByText('The audit chain is intact')).toBeTruthy()
+    const banner = (await screen.findByText('The audit chain is intact')).closest('[role="status"]')!
+    expect(banner.textContent).toContain('1,200 events checked at')
+    expect(banner.textContent).toContain('No event was changed or removed.')
+    expect(screen.queryByText('Chain not verified in this view. Run the verification to check every event.')).toBeNull()
+    await user.click(within(banner as HTMLElement).getByRole('button', { name: 'Verify again' }))
+    await vi.waitFor(() => expect(callsTo(fetchMock, 'GET', '/v1/audit-chain/verification')).toHaveLength(2))
+  })
+
+  it('shows the events in four columns with no chain hash, and the action chip filters', async () => {
+    const user = userEvent.setup()
+    renderAs(adminMe(), <AuditPage />, fetchByRoute({ 'GET /v1/audit-events': () => ok([EVENT]) }))
+    const table = await screen.findByRole('table', { name: /All events/ })
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Time', 'Who', 'Action', 'Target'])
+    expect(within(table).queryByText(/ab12/)).toBeNull()
+    await user.click(within(table).getByRole('button', { name: 'Filter by action USER.INVITED' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/settings/audit?action=USER.INVITED')
+  })
+
+  it('filters by a person chosen by name, by a time preset, and by an action suggested from the events', async () => {
+    const user = userEvent.setup()
+    const other = { ...EVENT, seq: '13', actor_id: '00000000-0000-4000-8000-000000000002', action: 'ROLE.GRANTED' }
+    renderAs(adminMe(), <AuditPage />, fetchByRoute({
+      'GET /v1/audit-events': () => ok([EVENT, other]),
+      'GET /v1/users': () => ok([{ id: other.actor_id, email: 'bo@acme.example', display_name: 'Bo Bee', state: 'active', roles: [] }]),
+    }))
+    await screen.findByRole('table', { name: /All events/ })
+    const who = screen.getByLabelText('Who') as HTMLSelectElement
+    await vi.waitFor(() => expect(Array.from(who.options).map((option) => option.textContent)).toContain('Bo Bee (bo@acme.example)'))
+    expect(Array.from(who.options).map((option) => option.textContent)).toEqual(['Anyone', 'Ada Admin (ada@acme.example)', 'Bo Bee (bo@acme.example)', 'Someone else (enter an ID)'])
+    await vi.waitFor(() => expect(document.querySelectorAll('datalist option')).toHaveLength(2))
+    expect(Array.from(document.querySelectorAll('datalist option')).map((option) => option.getAttribute('value'))).toEqual(['ROLE.GRANTED', 'USER.INVITED'])
+    await user.selectOptions(who, other.actor_id)
+    expect(screen.queryByLabelText('Actor ID')).toBeNull()
+    await user.selectOptions(screen.getByLabelText('When'), 'day')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    const url = navigation.router.replace.mock.calls.at(-1)![0] as string
+    const query = new URLSearchParams(url.split('?')[1])
+    expect(query.get('actor_id')).toBe(other.actor_id)
+    expect(Date.now() - Date.parse(query.get('from')!)).toBeGreaterThan(23 * 3_600_000)
+    expect(Date.now() - Date.parse(query.get('from')!)).toBeLessThan(25 * 3_600_000)
+    expect(query.has('to')).toBe(false)
+  })
+
+  it('asks for an ID only for someone who is not in the list, and names a listed person in the chip', async () => {
+    navigation.search = 'actor_id=00000000-0000-4000-8000-000000000001'
+    const user = userEvent.setup()
+    renderAs(adminMe(), <AuditPage />, fetchByRoute({ 'GET /v1/audit-events': () => ok([EVENT]) }))
+    await screen.findByRole('table')
+    expect((screen.getByLabelText('Who') as HTMLSelectElement).value).toBe('00000000-0000-4000-8000-000000000001')
+    expect(screen.getByRole('button', { name: 'Remove filter: Actor: Ada Admin (ada@acme.example)' })).toBeTruthy()
+    await user.selectOptions(screen.getByLabelText('Who'), '__other')
+    expect(screen.getByLabelText('Actor ID')).toBeTruthy()
+  })
+
+  it('finds related events from the inspector', async () => {
+    const user = userEvent.setup()
+    renderAs(adminMe(), <AuditPage />, fetchByRoute({ 'GET /v1/audit-events': () => ok([EVENT]) }))
+    await user.click(await screen.findByRole('button', { name: 'Open event 12, USER.INVITED' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Audit event 12' })).getByRole('button', { name: 'Show events of this actor' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/settings/audit?actor_id=00000000-0000-4000-8000-000000000001')
   })
 
   it('shows each applied filter as a chip that removes only that filter', async () => {
@@ -207,7 +272,7 @@ describe('VendorAuditPage (BUG-012)', () => {
       'GET /v1/vendor-users': () => ok([{ id: created.actor_id, email: 'ola@vendor.example', display_name: 'Ola Operator' }]),
     })
     renderAs(me, <VendorAuditPage />, fetchMock)
-    expect(await screen.findByText('Ola Operator (ola@vendor.example)')).toBeTruthy()
+    expect(await within(await screen.findByRole('table')).findByText('Ola Operator (ola@vendor.example)')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Vendor audit log' })).toBeTruthy()
     expect(callsTo(fetchMock, 'GET', '/v1/vendor-audit-events')[0]?.[0]).toContain('action=TENANT.CREATED')
     expect(screen.queryByRole('button', { name: 'Verify audit chain' })).toBeNull()

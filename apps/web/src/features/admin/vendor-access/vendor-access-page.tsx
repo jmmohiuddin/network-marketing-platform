@@ -5,14 +5,15 @@ import { useApi } from '../../../components/api-provider'
 import { Button, LinkButton } from '../../../components/button'
 import { DataTable, PaginationBar, type DataTableColumn } from '../../../components/data-table'
 import { Icon } from '../../../components/icon'
-import { KpiCard } from '../../../components/kpi-card'
+import { StatusLine } from '../../../components/status-line'
 import { ConfirmDialog } from '../../../components/modal'
 import { PageHeader } from '../../../components/page-header'
 import { RequestCard } from '../../../components/request-card'
-import { EmptyState, LoadingState } from '../../../components/states'
+import { LoadingState } from '../../../components/states'
 import { StatusBadge } from '../../../components/status-badge'
 import { useToast } from '../../../components/toast'
 import { Banner } from '../../../components/banner'
+import { countLabel } from '../../../lib/format'
 import { useSession } from '../../../lib/session'
 import { useNow } from '../../../lib/use-now'
 import { useResource, type Resource } from '../../../lib/use-resource'
@@ -20,7 +21,7 @@ import { durationLabel, formatDateTime, personLabel, remainingLabel, shortId, su
 import { LoadFailure } from '../page-states'
 import { tableError, usePagedList, type PagedList } from '../resource'
 import type { AuditEvent, SupportSession, TenantSupportSession } from '../types'
-import { MONO, NOTE, NoticeCard, NumberedHeading } from '../ui'
+import { MONO, NOTE } from '../ui'
 import { outOfRegion, SupportDecisionDialog } from './decision-dialog'
 import { logDetails, SessionLogDialog } from './session-log-dialog'
 
@@ -33,6 +34,7 @@ const TRACE_SIZE = 5
 const PATH = '/v1/support-sessions'
 const AUDIT_PATH = '/settings/audit'
 const OPEN_HEADING_ID = 'access-open'
+const SECTION_HEADING = 'font-section-heading text-section-heading text-on-surface'
 
 /** "Ada Vendor (ada@vendor.example)"; "Vendor user 1a2b3c4d" when the requester is not resolved. */
 function requesterLabel(session: TenantSupportSession): string {
@@ -64,26 +66,29 @@ function useOpenSessions() {
   }
 }
 
-/** sc_14 KPI cards: open sessions with the soonest end (the support-session countdown is the one allowed), requests, region. */
-function AccessKpis({ open, requests, region, now }: {
+/**
+ * The status line: what waits for the admin, what is open (the support-session countdown is the one allowed), or that
+ * vendor staff have no access right now; and the data region as a fact, not a card.
+ */
+function AccessStatus({ open, requests, region, now }: {
   readonly open: ReturnType<typeof useOpenSessions>
   readonly requests: PagedList<TenantSupportSession>
   readonly region: string | null
   readonly now: number
 }) {
+  if (requests.loading || open.loading || requests.error !== null || open.error !== null) return null
+  const waiting = requests.rows.length
   const soonest = open.rows.find((session) => session.ends_at !== null)
-  const requestCount = requests.loading || requests.error !== null ? null : `${requests.rows.length}${requests.pagination.hasNext ? '+' : ''}`
+  const parts = [
+    waiting === 0 ? null : `${waiting}${requests.pagination.hasNext ? '+' : ''} ${waiting === 1 ? 'request is' : 'requests are'} waiting for your decision. A request nobody decides in time is denied automatically.`,
+    open.rows.length === 0 ? null : `${countLabel(open.rows.length, 'vendor session is', 'vendor sessions are')} open.${soonest?.ends_at == null ? '' : ` First one ends in ${remainingLabel(soonest.ends_at, now, soonest.starts_at)}.`}`,
+    waiting === 0 && open.rows.length === 0 ? 'No request is waiting and no vendor session is open. Vendor staff have no access to your data right now.' : null,
+  ].filter((part) => part !== null)
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-space-md">
-      <KpiCard
-        label="Open vendor sessions"
-        icon="lock_clock"
-        value={open.loading || open.error !== null ? null : String(open.rows.length)}
-        detail={soonest?.ends_at == null ? 'Nothing open now' : `First one ends in ${remainingLabel(soonest.ends_at, now, soonest.starts_at)}`}
-      />
-      <KpiCard label="Requests waiting" icon="hourglass_top" value={requestCount} detail="Denied automatically if nobody decides in time" />
-      <KpiCard label="Your data region" icon="public" value={region} detail={region === null ? 'Not recorded' : 'Requests from elsewhere need your explicit approval'} />
-    </div>
+    <StatusLine tone={waiting > 0 ? 'attention' : 'neutral'} icon={waiting > 0 ? 'hourglass_top' : 'lock'}>
+      {parts.join(' ')}
+      {region !== null && <> Your data region: <span className="font-semibold">{region}</span>. Requests from elsewhere need your explicit approval.</>}
+    </StatusLine>
   )
 }
 
@@ -95,7 +100,7 @@ function DecisionQueue({ requests, tenantRegion, onDecide }: {
   const { me, readOnly } = useSession()
   if (requests.error !== null) return <LoadFailure error={requests.error} onRetry={requests.reload} section />
   if (requests.loading) return <LoadingState label="Loading requests" />
-  if (requests.rows.length === 0) return <EmptyState title="No requests. When vendor staff ask for access, the request appears here." />
+  if (requests.rows.length === 0) return <p className={NOTE}>No requests. When vendor staff ask for access, the request appears here.</p>
   const { pagination } = requests
   return (
     <>
@@ -233,7 +238,7 @@ function SessionMonitor({ open, now, onEnd, onLog }: {
   const { readOnly } = useSession()
   if (open.error !== null) return <LoadFailure error={open.error} onRetry={open.reload} section />
   if (open.loading) return <LoadingState label="Loading open sessions" />
-  if (open.rows.length === 0) return <EmptyState title="No vendor session is open." />
+  if (open.rows.length === 0) return <p className={NOTE}>No vendor session is open.</p>
   return (
     <ul className="flex flex-col gap-space-md">
       {open.rows.map((session) => (
@@ -290,26 +295,22 @@ export function VendorAccessPage() {
     <>
       <PageHeader
         title="Vendor access"
-        display
-        summary="Vendor staff ask, you decide, and every view in a session is logged here."
+        summary="Vendor staff ask, you decide. A session is read-only, limited in time, and every view in it is logged."
         actions={canReadAudit ? <LinkButton href={AUDIT_PATH} icon="history_edu">View audit log</LinkButton> : undefined}
       />
-      <NoticeCard icon="policy" title="Vendor staff have no standing access to your data">
-        A support session is read-only, limited in time and starts only after one of your admins approves it. You can end it at any time.
-      </NoticeCard>
-      <AccessKpis open={open} requests={requests} region={tenantRegion} now={now} />
+      <div data-testid="card"><AccessStatus open={open} requests={requests} region={tenantRegion} now={now} /></div>
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-lg items-start">
-        <section aria-labelledby="access-requests" className="xl:col-span-7 flex flex-col gap-space-md">
-          <NumberedHeading id="access-requests" number={1} title="Requests waiting for your decision" />
+        <section aria-labelledby="access-requests" className="xl:col-span-7 flex flex-col gap-space-sm">
+          <h2 id="access-requests" className={SECTION_HEADING}>Requests waiting for your decision</h2>
           <DecisionQueue requests={requests} tenantRegion={tenantRegion} onDecide={(session, approve) => setDialog({ kind: 'decide', session, approve })} />
         </section>
-        <section aria-labelledby={OPEN_HEADING_ID} className="xl:col-span-5 flex flex-col gap-space-md">
-          <NumberedHeading id={OPEN_HEADING_ID} number={2} title="Open sessions" />
+        <section aria-labelledby={OPEN_HEADING_ID} className="xl:col-span-5 flex flex-col gap-space-sm">
+          <h2 id={OPEN_HEADING_ID} className={SECTION_HEADING}>Open sessions</h2>
           <SessionMonitor open={open} now={now} onEnd={(session) => setDialog({ kind: 'end', session })} onLog={(session) => setDialog({ kind: 'log', session })} />
         </section>
       </div>
-      <section aria-labelledby="access-history" className="flex flex-col gap-space-md">
-        <NumberedHeading id="access-history" number={3} title="Session history" />
+      <section aria-labelledby="access-history" className="flex flex-col gap-space-sm">
+        <h2 id="access-history" className={SECTION_HEADING}>Session history</h2>
         <HistoryTable key={version} onLog={(session) => setDialog({ kind: 'log', session })} />
       </section>
       {dialog?.kind === 'decide' && (

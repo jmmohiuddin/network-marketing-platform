@@ -127,6 +127,36 @@ describe('LedgerPage (SC-33)', () => {
     expect(document.body.textContent).not.toMatch(/wallet|verified|ERP target/i)
   })
 
+  it('says the balance in one line with the entry count and no static "Append-only" label, and keeps the view options in one closed row', async () => {
+    renderAs(FINANCE, <LedgerPage />, routes())
+    const line = await screen.findByTestId('invariant')
+    expect(line.textContent).toContain('3 journal entries')
+    expect(screen.queryByText('Append-only')).toBeNull()
+    expect(screen.getByRole('tab', { name: 'GL mapping' })).toBeTruthy()
+    const options = (await screen.findByText('View options')).closest('details') as HTMLDetailsElement
+    expect(options.open).toBe(false)
+    // Saved views, sort, columns and export are inside the one disclosure; the period and origin filters stay out.
+    expect(within(options).getByLabelText('Sort')).toBeTruthy()
+    expect(within(options).getByRole('button', { name: /Export CSV/ })).toBeTruthy()
+    expect(within(options).queryByLabelText('Origin')).toBeNull()
+    expect(screen.getByLabelText('Origin')).toBeTruthy()
+  })
+
+  it('opens on the market used last, else the first live one, not the first returned', async () => {
+    const draft = { ...MARKET, id: '00000000-0000-4000-8000-0000000000d2', code: 'XX', name: 'Draftland', state: 'implementation' }
+    const markets = () => ok([draft, MARKET])
+    navigation.search = ''
+    window.localStorage.removeItem('nmp.choice.ledger.market')
+    const first = renderAs(FINANCE, <LedgerPage />, routes({ 'GET /v1/markets': markets }))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/ledger?market=${M}`))
+    first.unmount()
+    navigation.search = `market=${M}`
+    renderAs(FINANCE, <LedgerPage />, routes({ 'GET /v1/markets': markets }))
+    await userEvent.selectOptions(await screen.findByLabelText('Market'), draft.id)
+    expect(window.localStorage.getItem('nmp.choice.ledger.market')).toBe(draft.id)
+    window.localStorage.removeItem('nmp.choice.ledger.market')
+  })
+
   it('redirects to the first market when none is chosen', async () => {
     navigation.search = 'tab=exports'
     renderAs(FINANCE, <LedgerPage />, routes())

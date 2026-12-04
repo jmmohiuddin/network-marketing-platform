@@ -9,6 +9,12 @@
   main > :first-child { margin-top: 0 !important; }
   main > :last-child { margin-bottom: 0 !important; }
   :root { color-scheme: light; }
+  /* Browser surfaces take the palette: selection, anchor jumps clear the fixed header, balanced headings. */
+  ::selection { background: #d9e2ff; color: #001944; }
+  html { scroll-padding-top: 4.5rem; }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  table { font-variant-numeric: tabular-nums; }
 }
 
 @layer utilities {

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import '../../test/dom'
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiError, json, ok } from '../../test/fetch'
 import { adminMe, callsTo, fetchByRoute, headerOf, renderAs } from '../admin/test-support'
 import { moneyText } from '../orders/format'
-import { blockerText, canCalculate, cutOffText, exceptionText, periodName, periodText, targetPeriod } from './format'
+import { blockerText, canCalculate, cutOffText, exceptionText, periodGroup, periodName, periodShort, periodText, rowBlockers, targetPeriod } from './format'
 import { PeriodsPage } from './periods-page'
 import type { Calendar, PeriodRow } from './types'
 
@@ -66,6 +66,31 @@ describe('period format', () => {
   })
 })
 
+describe('period groups and short names', () => {
+  it('names a calendar month in short form and any other span with its dates', () => {
+    // Aligned with the calendar's local midnight: a full month in Berlin.
+    expect(periodShort('2026-08-31T22:00:00.000Z', '2026-09-30T22:00:00.000Z', ZONE)).toMatch(/^Sep.* 2026$/)
+    expect(periodShort('2026-09-01T00:00:00.000Z', '2026-09-15T00:00:00.000Z', 'UTC')).toBe(periodName('2026-09-01T00:00:00.000Z', '2026-09-15T00:00:00.000Z', 'UTC'))
+  })
+
+  it('puts closed periods in history, past-cut-off ones in needs attention, the rest upcoming', () => {
+    expect([NOW, M1, M3, { ...M3, state: 'closed' as const }].map(periodGroup)).toEqual(['upcoming', 'attention', 'attention', 'history'])
+  })
+
+  it('leaves the cut-off, a plan-less calendar and a blocker the band states off a row', () => {
+    const none = new Set<string>()
+    expect(rowBlockers(NOW, { planned: true, stated: none })).toEqual([])
+    expect(rowBlockers(M1, { planned: true, stated: none }).map((b) => b.code)).toEqual(['PRIOR_PERIOD_OPEN'])
+    // The target's own blockers are in the band; a market-level one (order sync) is said there once, not on every row.
+    expect(rowBlockers(M1, { planned: true, stated: none, isTarget: true })).toEqual([])
+    expect(rowBlockers(M2, { planned: true, stated: new Set(['SYNC_BEHIND']) })).toEqual([])
+    expect(rowBlockers(M1, { planned: true, stated: new Set(['SYNC_BEHIND']) }).map((b) => b.code)).toEqual(['PRIOR_PERIOD_OPEN'])
+    const unplanned = { blockers: [{ code: 'PLAN_VERSION_MISSING', message: 'No plan version.', details: {} }] }
+    expect(rowBlockers(unplanned, { planned: false, stated: none })).toEqual([])
+    expect(rowBlockers(unplanned, { planned: true, stated: none })).toHaveLength(1)
+  })
+})
+
 describe('zone and code words (BUG-091, BUG-092)', () => {
   it('names a period in its calendar zone, else its bounds with the zone named', () => {
     const berlin = { starts_at: '2026-07-31T22:00:00.000Z', ends_at: '2026-08-31T22:00:00.000Z' }
@@ -97,18 +122,24 @@ describe('PeriodsPage (SC-01)', () => {
       'POST /v1/periods/per-m2/runs': () => apiError(422, 'SYNC_BEHIND', 'Order sync of this market is behind or failing.', SYNC.details),
     })
     renderAs(ANALYST, <PeriodsPage />, fetchMock)
-    const name = periodName(M2.starts_at, M2.ends_at, ZONE)
     const timeline = await screen.findByRole('region', { name: /Lifecycle/ })
     expect(within(timeline).getAllByRole('listitem').find((item) => item.getAttribute('aria-current') === 'step')?.textContent).toContain('Cut-off')
+    // The lifecycle is plain text on one line: no step is faded with opacity (it failed contrast, 147 nodes).
+    expect(timeline.querySelector('.opacity-60')).toBeNull()
     expect(screen.getByTestId('kpis').textContent).toContain('1 blocker')
     expect(screen.getAllByText('Order sync failing for e2e-de — last successful sync never.').length).toBeGreaterThan(0)
-    // BUG-089/092: short blocker labels, no raw codes, no "already committed" blocker beside a committed period.
+    // The status band names the target and what it waits for, once.
+    const band = screen.getByTestId('status')
+    expect(band.textContent).toContain(`${periodShort(M2.starts_at, M2.ends_at, ZONE)} cannot be trusted yet`)
+    // BUG-089/092: short blocker labels, no raw codes, no "already committed" blocker beside a committed period. The
+    // target's own blocker is said in the band, not repeated on its row; "Before cut-off" is not a chip on any row.
     const table = screen.getByRole('table', { name: /Periods of/ })
-    expect(within(table).getByText('Order sync behind')).toBeTruthy()
-    expect(within(table).getByText('Before cut-off')).toBeTruthy()
+    expect(within(table).queryByText('Order sync behind')).toBeNull()
+    expect(within(table).queryByText('Before cut-off')).toBeNull()
+    expect(within(table).getByText('Previous period not committed')).toBeTruthy()
     expect(within(table).queryByText('The period is already committed.')).toBeNull()
     expect(document.body.textContent).not.toMatch(/SYNC_BEHIND|BEFORE_CUTOFF|PRIOR_PERIOD_OPEN/)
-    const calculate = screen.getByRole('button', { name: `Calculate ${name}` })
+    const calculate = screen.getByRole('button', { name: `Calculate ${periodShort(M2.starts_at, M2.ends_at, ZONE)}` })
     await userEvent.click(calculate)
     expect(await screen.findByText('The calculation was refused')).toBeTruthy()
     await userEvent.click(calculate)
@@ -156,20 +187,80 @@ describe('PeriodsPage (SC-01)', () => {
     expect(cell.textContent).not.toContain('EUR')
   })
 
-  it('below the large breakpoint keeps Period, State, Gross and Actions with blockers under the period (BUG-098)', async () => {
-    const matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
-    vi.stubGlobal('matchMedia', matchMedia)
-    try {
-      renderAs(ANALYST, <PeriodsPage />, routes([NOW, M1, M3]))
-      const table = await screen.findByRole('table', { name: 'Periods of DE monthly' })
-      const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent)
-      expect(headers).toEqual(['Period · cut-off', 'State', 'Gross (EUR)', 'Actions'])
-      const row = within(table).getByRole('rowheader', { name: new RegExp(periodName(M1.starts_at, M1.ends_at, ZONE)) })
-      expect(within(row).getByText('Previous period not committed')).toBeTruthy()
-      expect(matchMedia).toHaveBeenCalledWith('(min-width: 1024px)')
-    } finally {
-      vi.unstubAllGlobals()
-    }
+  it('keeps one five-column table at every width, with blockers under the period (BUG-098)', async () => {
+    // M2 is the target (its sync blocker is said in the status band); M1 keeps its own chip.
+    renderAs(ANALYST, <PeriodsPage />, routes([NOW, M1, M2, M3]))
+    const table = await screen.findByRole('table', { name: 'Periods of DE monthly' })
+    const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent)
+    expect(headers).toEqual(['Period · cut-off', 'State', 'Gross (EUR)', 'Late items', 'Actions'])
+    const row = within(table).getByRole('rowheader', { name: new RegExp(periodName(M1.starts_at, M1.ends_at, ZONE)) })
+    expect(within(row).getByText('Previous period not committed')).toBeTruthy()
+  })
+
+  it('groups the periods: needs attention first, upcoming as one sentence, history for closed ones', async () => {
+    const closed = period('per-m4', 6, { state: 'closed', committed_run_id: 'run-m4', latest_run: { id: 'run-m4', state: 'committed', gross_minor: '900', finished_at: '2026-07-02T10:00:00.000Z' }, closed_at: '2026-08-01T10:00:00.000Z', closed_by: 'someone' })
+    const later = period('per-m-1', 11, { cut_off_passed: false, blockers: [NOW.blockers[0]!] })
+    renderAs(ANALYST, <PeriodsPage />, routes([later, NOW, M1, M2, M3, closed]))
+    const tabs = await screen.findByRole('tablist', { name: 'Periods' })
+    expect(within(tabs).getByRole('tab', { name: /Needs attention 3/ }).getAttribute('aria-selected')).toBe('true')
+    expect(within(tabs).getByRole('tab', { name: /Upcoming 2/ })).toBeTruthy()
+    expect(within(tabs).getByRole('tab', { name: /History 1/ })).toBeTruthy()
+    const table = screen.getByRole('table', { name: /Periods of/ })
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(3)
+    expect(within(table).queryByText(periodName(closed.starts_at, closed.ends_at, ZONE))).toBeNull()
+    await userEvent.click(within(tabs).getByRole('tab', { name: /Upcoming/ }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}&tab=upcoming`)
+  })
+
+  it('opens the upcoming group as one sentence with the next cut-off, then lists its periods on request', async () => {
+    navigation.search = `calendar=${CAL}&tab=upcoming`
+    const later = period('per-m-1', 11, { cut_off_passed: false, blockers: [NOW.blockers[0]!] })
+    renderAs(ANALYST, <PeriodsPage />, routes([later, NOW, M3]))
+    expect(await screen.findByText(/2 upcoming periods\./)).toBeTruthy()
+    expect(screen.getByText((text) => text.includes(`The next cut-off is ${cutOffText(NOW.ends_at, ZONE)}`))).toBeTruthy()
+    expect(screen.queryByRole('table', { name: /Periods of/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Show periods' }))
+    const table = await screen.findByRole('table', { name: /Periods of/ })
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2)
+    // The calendar has a plan and it is before cut-off: neither is a chip on a row.
+    expect(within(table).queryByText('Before cut-off')).toBeNull()
+  })
+
+  it('opens on the first calendar of a live market when none is remembered, not on a draft market’s', async () => {
+    const draft = { ...CALENDAR, id: '00000000-0000-4000-8000-0000000ca1e2', name: 'AT monthly', market: { id: 'm2', code: 'AT' } }
+    navigation.search = ''
+    window.localStorage.removeItem('nmp.choice.periods.calendar')
+    renderAs(ANALYST, <PeriodsPage />, fetchByRoute({
+      'GET /v1/periods': () => json(200, { data: { calendars: [draft, CALENDAR], periods: [M3] }, meta: { next_cursor: null } }),
+      'GET /v1/markets': () => ok([{ ...MARKET, id: 'm2', code: 'AT', state: 'implementation' }, MARKET]),
+    }))
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}`))
+  })
+
+  it('remembers the calendar last chosen and opens on it when the URL names none', async () => {
+    const other = { ...CALENDAR, id: '00000000-0000-4000-8000-0000000ca1e1', name: 'AT monthly', market: { id: 'm2', code: 'AT' } }
+    const fetchMock = fetchByRoute({
+      'GET /v1/periods': () => json(200, { data: { calendars: [other, CALENDAR], periods: [M3] }, meta: { next_cursor: null } }),
+      'GET /v1/markets': () => ok([MARKET]),
+    })
+    navigation.search = ''
+    window.localStorage.removeItem('nmp.choice.periods.calendar')
+    const first = renderAs(ANALYST, <PeriodsPage />, fetchMock)
+    // Nothing remembered yet: the first calendar whose market is live (DE), not the first returned.
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${CAL}`))
+    first.unmount()
+    navigation.search = `calendar=${CAL}`
+    renderAs(ANALYST, <PeriodsPage />, fetchMock)
+    await userEvent.click(await screen.findByRole('radio', { name: 'AT monthly' }))
+    expect(window.localStorage.getItem('nmp.choice.periods.calendar')).toBe(other.id)
+    expect(navigation.router.replace).toHaveBeenLastCalledWith(`/periods?calendar=${other.id}`)
+    // A later visit with no calendar in the URL opens on the remembered one, not the live default.
+    cleanup()
+    navigation.router.replace.mockReset()
+    navigation.search = ''
+    renderAs(ANALYST, <PeriodsPage />, fetchMock)
+    await vi.waitFor(() => expect(navigation.router.replace).toHaveBeenCalledWith(`/periods?calendar=${other.id}`))
+    window.localStorage.removeItem('nmp.choice.periods.calendar')
   })
 
   it('opens the review of a calculated target as the one primary action', async () => {

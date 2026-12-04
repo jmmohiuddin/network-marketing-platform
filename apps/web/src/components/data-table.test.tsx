@@ -27,13 +27,35 @@ describe('Table', () => {
     expect(table.querySelector('caption')?.className).toBe('sr-only')
   })
 
-  it('labels each cell with its column header and keeps explicit roles when rows stack on phones (BUG-022)', () => {
-    render(<DataTable {...base} rows={[{ id: 'b-1', rows: 10 }]} stackOnPhone />)
+  it('stacks rows on phones by default: the first cell is the card title, the others carry their column header (BUG-022)', () => {
+    render(<DataTable {...base} rows={[{ id: 'b-1', rows: 10 }]} />)
     const table = screen.getByRole('table', { name: '2 batches' })
     expect(table.className).toContain('max-sm:block')
     expect(table.getAttribute('role')).toBe('table')
-    expect(within(table).getByRole('rowheader', { name: 'b-1' }).getAttribute('data-label')).toBe('Batch')
+    const title = within(table).getByRole('rowheader', { name: 'b-1' })
+    expect(title.getAttribute('data-label')).toBeNull()
+    expect(title.className).toContain('max-sm:block')
     expect(within(table).getByRole('cell', { name: '10' }).getAttribute('data-label')).toBe('Rows')
+  })
+
+  it('keeps the grid (no stacking, no explicit roles) when a table opts out', () => {
+    render(<DataTable {...base} rows={[{ id: 'b-1', rows: 10 }]} stackOnPhone={false} />)
+    const table = screen.getByRole('table', { name: '2 batches' })
+    expect(table.className).not.toContain('max-sm:block')
+    expect(table.getAttribute('role')).toBeNull()
+  })
+
+  it('makes a table that scrolls sideways a focusable, named region, and leaves one that fits alone (WCAG 2.1.1)', () => {
+    const wide = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
+    const narrow = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400)
+    const { unmount } = render(<DataTable {...base} rows={[{ id: 'b-1', rows: 10 }]} />)
+    const region = screen.getByRole('region', { name: '2 batches' })
+    expect(region.getAttribute('tabindex')).toBe('0')
+    unmount()
+    wide.mockRestore()
+    narrow.mockRestore()
+    render(<DataTable {...base} rows={[{ id: 'b-1', rows: 10 }]} />)
+    expect(screen.queryByRole('region')).toBeNull()
   })
 
   it('contains its sr-only content in the scroll area, so a wide table never widens the page (BUG-051)', () => {

@@ -181,8 +181,8 @@ describe('portal invitation and optional MFA', () => {
     navigation.search = `next=${encodeURIComponent('/portal/earnings')}`
     const fetchMock = fetchReturning(ok(adminMe()), noContent())
     renderWithProviders(<MfaVerification />, fetchMock)
-    expect(await screen.findByText('ada@acme.example')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByText(/Signing in as/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Use a different account' }))
     await waitFor(() => expect(navigation.leavePage).toHaveBeenCalledWith('/portal/signin?tenant=acme&reason=signed_out'))
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('DELETE')
   })
@@ -211,7 +211,9 @@ describe('portal sign-in page', () => {
     expect(screen.getByRole('heading', { name: 'Im Portal anmelden' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Code per E-Mail senden' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Code per E-Mail senden' }))
-    expect(screen.getAllByText('Geben Sie Ihre E-Mail-Adresse ein.').length).toBeGreaterThan(0)
-    expect(screen.getByText('Es gibt ein Problem')).toBeTruthy()
+    // One mistake: on its field, focused, no summary (two or more get the "Es gibt ein Problem" list).
+    expect(screen.getAllByText('Geben Sie Ihre E-Mail-Adresse ein.')).toHaveLength(1)
+    expect(screen.queryByText('Es gibt ein Problem')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByLabelText('E-Mail-Adresse'))
   })
 })

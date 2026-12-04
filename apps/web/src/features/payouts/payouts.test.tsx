@@ -83,14 +83,14 @@ describe('PayoutBatchesPage (SC-03 list)', () => {
     expect(within(kpis).getByText('2')).toBeTruthy()
     expect(within(kpis).getByText('3')).toBeTruthy()
     const table = await screen.findByRole('table', { name: 'Payout batches' })
-    expect(within(table).getAllByRole('link', { name: /Batch b0000000, DE/ })).toHaveLength(2)
+    expect(within(table).getAllByRole('link', { name: /DE .*Batch b0000000/ })).toHaveLength(2)
     expect(within(table).getByText('Draft')).toBeTruthy()
     expect(within(table).getByText(/Approved by Fay Finance/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Prepare batch' })).toBeNull()
     expect(document.body.textContent).not.toMatch(/wallet|countdown|cut-off in/i)
   })
 
-  it('says why the KPIs are missing and offers a retry when their sources fail; Prepare waits for the markets', async () => {
+  it('shows one message and one retry when the figures fail to load; Prepare waits for the markets', async () => {
     const user = userEvent.setup()
     let failing = true
     const fetchMock = listRoutes({
@@ -98,21 +98,57 @@ describe('PayoutBatchesPage (SC-03 list)', () => {
       'GET /v1/payout-reconciliation/summary': () => (failing ? apiError(500, 'INTERNAL', 'Something went wrong.') : ok({ providers: [SUMMARY] })),
     })
     renderAs(PREPARER, <PayoutBatchesPage />, fetchMock)
+    // One failure is one surface with one Try again: no section card, no per-figure text, no second retry in a card.
     const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+    expect(screen.getByText('Some figures could not be loaded')).toBeTruthy()
+    expect(screen.queryByText('Could not be loaded: retry above.')).toBeNull()
+    expect(screen.queryByText('This section could not be loaded')).toBeNull()
     const kpis = screen.getByTestId('kpis')
-    expect(within(kpis).getAllByText('Could not be loaded: retry above.')).toHaveLength(3)
+    expect(within(kpis).getAllByText('—').length).toBeGreaterThanOrEqual(3)
     expect((screen.getByTestId('primary-action') as HTMLButtonElement).disabled).toBe(true)
     failing = false
     await user.click(retry)
     expect(await within(kpis).findByText('23.00 EUR')).toBeTruthy()
-    expect(screen.queryByText('Could not be loaded: retry above.')).toBeNull()
+    expect(screen.queryByText('Some figures could not be loaded')).toBeNull()
     expect((screen.getByTestId('primary-action') as HTMLButtonElement).disabled).toBe(false)
     expect(callsTo(fetchMock, 'GET', '/v1/markets').length).toBeGreaterThan(1)
+  })
+
+  it('opens with what needs the user: the batch to approve, failed instructions, and where to go', async () => {
+    const reviewed = REVIEWED()
+    renderAs(READER, <PayoutBatchesPage />, listRoutes({
+      'GET /v1/payout-batches': (query) => ok(query.get('state') === 'reviewed' ? [reviewed] : query.get('state') === 'draft' ? [] : [reviewed]),
+    }))
+    expect(await screen.findByText(/^1 batch awaits approval: DE · .* · 23\.00 EUR$/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Review batch' }).getAttribute('href')).toBe(`/payouts/${BATCH_ID}`)
+    expect(screen.getByText('3 failed instructions')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open reconciliation' }).getAttribute('href')).toBe('/payouts/reconciliation')
+  })
+
+  it('says nothing needs the user when nothing waits', async () => {
+    renderAs(READER, <PayoutBatchesPage />, listRoutes({
+      'GET /v1/payout-reconciliation/summary': () => ok({ providers: [{ ...SUMMARY, failed: { count: 0, amount_minor: '0' } }] }),
+    }))
+    expect(await screen.findByText(/Nothing needs you now/)).toBeTruthy()
+  })
+
+  it('shows a first-use explanation, not four zero cards, before any batch exists', async () => {
+    renderAs(READER, <PayoutBatchesPage />, listRoutes({
+      'GET /v1/payout-batches': () => ok([]),
+      'GET /v1/payout-reconciliation/summary': () => ok({ providers: [] }),
+    }))
+    expect(await screen.findByText('No payout batch yet')).toBeTruthy()
+    expect(screen.getByText(/Commit a period, then prepare a batch for a market and provider\. A second person approves it before anything is sent\. Ask a payout officer to prepare the first batch\./)).toBeTruthy()
+    expect(screen.queryByTestId('kpis')).toBeNull()
+    expect(screen.queryByText('Open batch total')).toBeNull()
   })
 
   it('prepares a batch for a market and provider with an adapter, then opens it', async () => {
     const user = userEvent.setup()
     const fetchMock = listRoutes({
+      // Two markets: nothing is preselected, so every choice (and its error) is the user's.
+      'GET /v1/markets': () => ok([MARKET, { ...MARKET, id: 'm2', code: 'FR', name: 'France' }]),
       'GET /v1/provider-configs': () => ok([
         { id: 'pc1', provider: 'Sandbox payouts', adapter: 'sandbox', state: 'recorded' },
         { id: 'pc2', provider: 'Unconfigured', adapter: null, state: 'recorded' },
@@ -134,6 +170,23 @@ describe('PayoutBatchesPage (SC-03 list)', () => {
     const post = callsTo(fetchMock, 'POST', '/v1/payout-batches')[0]![1]
     expect(bodyOf(post)).toEqual({ market_id: 'm1', provider_config_id: 'pc1' })
     expect(headerOf(post, 'Idempotency-Key')).toBeTruthy()
+  })
+
+  it('preselects the market and the provider when there is only one of each, so preparing is one click', async () => {
+    const user = userEvent.setup()
+    const fetchMock = listRoutes({
+      'GET /v1/provider-configs': () => ok([{ id: 'pc1', provider: 'Sandbox payouts', adapter: 'sandbox', state: 'recorded' }]),
+      'POST /v1/payout-batches': () => json(201, { data: batch(), meta: {} }),
+    })
+    renderAs(PREPARER, <PayoutBatchesPage />, fetchMock)
+    await user.click(await screen.findByTestId('primary-action'))
+    const dialog = screen.getByRole('dialog', { name: 'Prepare batch' })
+    expect((within(dialog).getByLabelText('Market') as HTMLSelectElement).value).toBe('m1')
+    await within(dialog).findByRole('option', { name: /Sandbox payouts/ })
+    expect((within(dialog).getByLabelText('Payout provider') as HTMLSelectElement).value).toBe('pc1')
+    await user.click(within(dialog).getByRole('button', { name: 'Prepare batch' }))
+    await waitFor(() => expect(navigation.router.push).toHaveBeenCalledWith(`/payouts/${BATCH_ID}`))
+    expect(bodyOf(callsTo(fetchMock, 'POST', '/v1/payout-batches')[0]![1])).toEqual({ market_id: 'm1', provider_config_id: 'pc1' })
   })
 
   it('says the providers are loading and keeps the provider field (the error summary links to it) until they answer', async () => {
@@ -193,6 +246,7 @@ describe('PayoutBatchesPage (SC-03 list)', () => {
 describe('BatchPage (SC-03 detail)', () => {
   it('shows the sandbox banner, reasons in words with dates, and lets the preparer submit', async () => {
     const user = userEvent.setup()
+    navigation.search = 'tab=included'
     let state: Batch = batch()
     const fetchMock = detailRoutes(() => state, {
       [`POST /v1/payout-batches/${BATCH_ID}/submit`]: () => {
@@ -209,6 +263,35 @@ describe('BatchPage (SC-03 detail)', () => {
     expect(await screen.findByText('Batch submitted. A Finance approver approves it.')).toBeTruthy()
     expect(headerOf(callsTo(fetchMock, 'POST', `/v1/payout-batches/${BATCH_ID}/submit`)[0]![1], 'Idempotency-Key')).toBeTruthy()
     expect(within(screen.getByRole('region', { name: 'Approval' })).getByText('Can approve: Fay Finance (fay@acme.example)')).toBeTruthy()
+  })
+
+  it('opens with the decision first: the amount, who is paid and who is not, and the way to the exclusions', async () => {
+    const user = userEvent.setup()
+    renderAs(APPROVER, <BatchPage batchId={BATCH_ID} />, detailRoutes(REVIEWED))
+    // Named by what it pays, not by 8 hex characters; the id is quiet metadata.
+    expect(await screen.findByRole('heading', { level: 1, name: /^DE payout · / })).toBeTruthy()
+    expect(screen.getByText(`Batch ${BATCH_ID.slice(0, 8)}`)).toBeTruthy()
+    const band = screen.getByTestId('decision')
+    expect(within(band).getByText('23.00 EUR')).toBeTruthy()
+    expect(within(band).getByText('to 1 payee · 2 excluded')).toBeTruthy()
+    // Who prepared and who submitted it, with when: the facts the approver's separation of duties rests on.
+    expect(within(band).getAllByText(/Ada Admin ·/)).toHaveLength(2)
+    // While the batch can change, the exclusions tab leads and is the one shown.
+    const tabs = screen.getByRole('tablist', { name: 'Batch contents' })
+    expect(within(tabs).getAllByRole('tab')[0]!.textContent).toContain('Exclusions and holds')
+    expect(await screen.findByRole('table', { name: 'Excluded payees and holds' })).toBeTruthy()
+    await user.click(within(band).getByRole('button', { name: 'Why 2 payees are excluded' }))
+    expect(navigation.router.replace).toHaveBeenLastCalledWith('/payouts?tab=exclusions')
+    // The separation-of-duties sentence is said once, in the bar; there is no inspector box repeating it.
+    expect(screen.queryByText('Separation of duties')).toBeNull()
+    expect(screen.queryByText('Batch inspector')).toBeNull()
+  })
+
+  it('puts the payees first once the batch left draft and review', async () => {
+    renderAs(READER, <BatchPage batchId={BATCH_ID} />, detailRoutes(() => batch({ state: 'instructing', instruction_counts: { pending: 1 } })))
+    const tabs = await screen.findByRole('tablist', { name: 'Batch contents' })
+    expect(within(tabs).getAllByRole('tab')[0]!.textContent).toContain('Included')
+    expect(await screen.findByText('DE•• •••• 3000')).toBeTruthy()
   })
 
   it('words an unset dormant setting in the Dormant balances tab, with no retry', async () => {

@@ -3,8 +3,10 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { Banner } from '../../components/banner'
+import { Disclosure } from '../../components/disclosure'
 import { Icon } from '../../components/icon'
-import { KpiCard } from '../../components/kpi-card'
+import { KpiStat, KpiStrip } from '../../components/kpi-strip'
+import { Stepper, type Step } from '../../components/stepper'
 import { StatusBadge } from '../../components/status-badge'
 import { LoadingState } from '../../components/states'
 import { formatDateTime } from '../../lib/format'
@@ -12,11 +14,10 @@ import type { Market } from '../../lib/markets'
 import type { Resource } from '../../lib/use-resource'
 import { shortId } from '../admin/format'
 import { LoadFailure } from '../admin/page-states'
-import { blockerLabel, blockerText, cutOffText, isRunning, marketMoney, PERIOD_STATE_LABELS, periodName, REPLAY_LABELS, reviewPath, RUN_STATE_LABELS } from './format'
+import { blockerLabel, blockerText, cutOffText, isRunning, listedBlockers, marketMoney, PERIOD_STATE_LABELS, periodName, periodShort, REPLAY_LABELS, reviewPath, RUN_STATE_LABELS } from './format'
 import type { Blocker, Calendar, PeriodDetail, PeriodRow, ReplayResult, RunDetail, Sync } from './types'
 
 const MONO = 'font-data-mono-sm text-data-mono-sm'
-const SECTION = 'bg-surface-container-lowest rounded-xl p-space-md shadow-sm'
 const HEADING = 'font-section-heading text-section-heading text-on-surface'
 
 const STEPS = ['Open', 'Cut-off', 'Calculating', 'Calculated', 'Committed', 'Paid', 'Closed'] as const
@@ -27,36 +28,18 @@ function stepOf(period: PeriodRow): number {
   return STEPS.indexOf(PERIOD_STATE_LABELS[period.state] as (typeof STEPS)[number])
 }
 
-/** sc_01 period state ribbon: the target period's lifecycle as data (wraps below lg, 7 across from lg). */
+/**
+ * The target period's lifecycle as one line: steps reached read in the normal text colour, the current one is bold, steps
+ * to come are plain text (never faded by opacity, which failed contrast). Phones get "Step 4 of 7 · Calculated".
+ */
 export function StateTimeline({ period, calendar }: { readonly period: PeriodRow; readonly calendar: Calendar }) {
   const current = stepOf(period)
-  const detail: Readonly<Record<number, string>> = {
-    0: periodName(period.starts_at, period.ends_at, calendar.cutoff_time_zone),
-    1: cutOffText(period.ends_at, calendar.cutoff_time_zone),
-    ...(period.latest_run === null ? {} : { [current]: RUN_STATE_LABELS[period.latest_run.state] }),
-  }
+  const steps: readonly Step[] = STEPS.map((label, index) => ({ label, status: index < current ? 'done' : index === current ? 'current' : 'todo' }))
   return (
-    <section className="bg-surface-container-low rounded-lg p-space-sm" aria-labelledby="timeline-title">
-      <h2 id="timeline-title" className="font-semibold text-on-surface uppercase tracking-wider text-[11px] font-caption mb-2">
-        Lifecycle · <span className={`${MONO} normal-case tracking-normal text-on-surface-variant font-medium`}>{periodName(period.starts_at, period.ends_at, calendar.cutoff_time_zone)}</span>
-      </h2>
-      <ol className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-        {STEPS.map((step, index) => {
-          const done = index < current
-          const now = index === current
-          return (
-            <li key={step} aria-current={now ? 'step' : undefined} className={`flex flex-col gap-1 p-2 rounded ${now ? 'bg-primary-fixed' : 'bg-surface-container-lowest'}${index > current ? ' opacity-60' : ''}`}>
-              <div className="flex items-center justify-between gap-1">
-                <span className={`text-[11px] font-bold font-caption tracking-wider uppercase ${now ? 'text-primary' : 'text-secondary'}`}>{String(index + 1).padStart(2, '0')} {step}</span>
-                <Icon name={done ? 'check_circle' : now ? 'visibility' : 'hourglass_empty'} size={15} className={done ? 'text-tertiary' : now ? 'text-primary' : 'text-outline'} />
-              </div>
-              {detail[index] !== undefined && <span className={`font-data-mono-sm text-[11px] ${now ? 'text-on-primary-fixed-variant font-medium' : 'text-secondary'}`}>{detail[index]}</span>}
-              <div className={`w-full h-1 rounded-full ${done ? 'bg-tertiary-fixed' : now ? 'bg-primary' : 'bg-surface-container-high'}`} />
-              <span className="sr-only">{done ? 'done' : now ? 'current' : 'not reached'}</span>
-            </li>
-          )
-        })}
-      </ol>
+    <section aria-labelledby="timeline-title">
+      <h2 id="timeline-title" className="sr-only">Lifecycle · {periodName(period.starts_at, period.ends_at, calendar.cutoff_time_zone)}</h2>
+      <div className="max-sm:hidden"><Stepper label="Period lifecycle" variant="line" steps={steps} /></div>
+      <p className="sm:hidden font-body-sm text-body-sm text-secondary">Step {current + 1} of {STEPS.length} · <span className="font-semibold text-primary">{STEPS[current]}</span></p>
     </section>
   )
 }
@@ -70,22 +53,91 @@ function lastSuccess(sync: Sync): string | null {
   return sync.sources.map((source) => source.last_success_at).filter((at): at is string => at !== null).sort().at(-1) ?? null
 }
 
-/** sc_01 KPI strip for the target period. */
-export function PeriodKpis({ period, calendar, detail, market }: { readonly period: PeriodRow; readonly calendar: Calendar; readonly detail: Resource<PeriodDetail>; readonly market: Market | undefined }) {
+/** The codes of the blockers the band names for the target: their rows do not repeat them. */
+export const statedBlockerCodes = (period: PeriodRow | undefined): ReadonlySet<string> => new Set((period === undefined ? [] : listedBlockers(period)).map((blocker) => blocker.code))
+
+interface BandText {
+  readonly heading: string
+  readonly sentence: ReactNode
+}
+
+/** The one thing to know about the target period, in words (the audit's band copy). */
+function bandText(period: PeriodRow, calendar: Calendar, detail: PeriodDetail | null, run: RunDetail | null): BandText {
+  const short = periodShort(period.starts_at, period.ends_at, calendar.cutoff_time_zone)
+  const cutOff = cutOffText(period.ends_at, calendar.cutoff_time_zone)
+  const latest = period.latest_run
+  switch (period.state) {
+    case 'calculating':
+      return { heading: `Calculating ${short}`, sentence: `${run?.progress ?? 'Waiting for a worker'}. This page updates when the run finishes.` }
+    case 'calculated': {
+      const who = run?.prepared_by.display_name ?? 'Another user'
+      return { heading: `${short} is calculated`, sentence: `${who} finished the run${latest?.finished_at == null ? '' : ` on ${formatDateTime(latest.finished_at)}`}. A second person commits it.` }
+    }
+    case 'committed':
+    case 'paid':
+      return { heading: `${short} is ${period.state}`, sentence: `${run?.committed_at == null ? 'Committed' : `Committed ${formatDateTime(run.committed_at)}`}. Corrections go through a restatement.` }
+    case 'closed':
+      return { heading: `${short} is closed`, sentence: 'Closed periods are never edited.' }
+    default: {
+      if (!period.cut_off_passed) return { heading: `${short} is open`, sentence: `Orders are still arriving. Cut-off is ${cutOff}.` }
+      const sync = detail?.sync
+      if (period.blockers.some((blocker) => blocker.code === 'SYNC_BEHIND')) {
+        return { heading: `${short} cannot be trusted yet`, sentence: 'Calculating now may be refused until order sync recovers.' }
+      }
+      if (listedBlockers(period).length > 0) return { heading: `${short} is waiting`, sentence: `Cut-off passed ${cutOff}.` }
+      return { heading: `${short} is ready to calculate`, sentence: `Cut-off passed ${cutOff}.${sync?.state === 'healthy' ? ' Order sync is healthy.' : ''}` }
+    }
+  }
+}
+
+/**
+ * One surface for the target period instead of the lifecycle strip, four KPI cards and a blockers list: what it is
+ * waiting for in a sentence, its lifecycle on one line, and four figures. The primary action sits in the page header.
+ */
+export function PeriodStatus({ period, calendar, detail, run, market, lateHref }: {
+  readonly period: PeriodRow
+  readonly calendar: Calendar
+  readonly detail: Resource<PeriodDetail>
+  readonly run: Resource<RunDetail> | null
+  readonly market: Market | undefined
+  /** The late-item queue of this market, for who may manage it. */
+  readonly lateHref: string | null
+}) {
   const sync = detail.data?.sync
   const latest = period.latest_run
-  const blockers = period.blockers
+  const stated = listedBlockers(period).filter((blocker) => blocker.code !== 'BEFORE_CUTOFF')
+  const text = bandText(period, calendar, detail.data, run?.data ?? null)
+  const blockers = listedBlockers(period)
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-space-md" data-testid="kpis">
-      <KpiCard label="Target period" icon="event" value={periodName(period.starts_at, period.ends_at, calendar.cutoff_time_zone)}
-        detail={<StatusBadge state={period.state} label={PERIOD_STATE_LABELS[period.state]} />} footer={{ label: 'Cut-off', value: cutOffText(period.ends_at, calendar.cutoff_time_zone) }} />
-      <KpiCard label="Order sync" icon="sensors" value={sync === undefined ? null : SYNC_LABELS[sync.state]}
-        detail={detail.error !== null ? 'Sync health could not be read.' : sync === undefined ? 'Loading' : sync.sources.length === 0 ? 'No source delivered orders of this market' : sync.sources.map((source) => source.name).join(', ')}
-        footer={{ label: 'Last successful sync', value: sync === undefined ? '—' : formatDateTime(lastSuccess(sync)) }} />
-      <KpiCard label="Latest gross" icon="payments" value={latest === null ? null : marketMoney(latest.gross_minor, market)}
-        detail={latest === null ? 'Not calculated yet' : `Run ${RUN_STATE_LABELS[latest.state].toLowerCase()}`} footer={{ label: 'Finished', value: formatDateTime(latest?.finished_at) }} />
-      <KpiCard label="Readiness" icon="rule_folder" value={blockers.length === 0 ? 'Ready' : `${blockers.length} ${blockers.length === 1 ? 'blocker' : 'blockers'}`}
-        detail={blockers.length === 0 ? 'Nothing blocks a calculation' : blockerText(blockers[0]!)} />
+    <div className="flex flex-col gap-space-sm">
+      <section aria-labelledby="status-title" className="rounded-xl bg-surface-container-low p-space-md flex flex-col gap-space-sm" data-testid="status">
+        <div className="flex flex-wrap items-center gap-space-sm">
+          <h2 id="status-title" className={HEADING}>{text.heading}</h2>
+          <StatusBadge state={period.state} label={PERIOD_STATE_LABELS[period.state]} />
+        </div>
+        <p className="font-body-md text-body-md text-on-surface">{text.sentence}</p>
+        {stated.length > 0 && (
+          <ul className="flex flex-col gap-space-xxs" aria-label="What blocks this period">
+            {stated.map((blocker) => (
+              <li key={blocker.code} className="flex items-start gap-space-xs font-body-sm text-body-sm text-on-surface">
+                <Icon name={blocker.code === 'SYNC_BEHIND' ? 'sync_problem' : 'block'} size={16} className="mt-0.5 shrink-0 text-error" />
+                <span>{blockerText(blocker)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <StateTimeline period={period} calendar={calendar} />
+      </section>
+      <KpiStrip>
+        <KpiStat label="Order sync" value={sync === undefined ? null : SYNC_LABELS[sync.state]}
+          detail={detail.error !== null ? 'Sync health could not be read.' : sync === undefined ? 'Loading' : `Last sync ${formatDateTime(lastSuccess(sync))}`} />
+        <KpiStat label="Gross" value={latest === null ? null : marketMoney(latest.gross_minor, market)}
+          detail={latest === null ? 'Not calculated yet' : `Run ${RUN_STATE_LABELS[latest.state].toLowerCase()}`} />
+        <KpiStat label="Late items" value={String(period.late.pending)}
+          detail={lateHref !== null && period.late.pending > 0 ? <Link className="text-primary font-semibold hover:underline" href={lateHref}>Review pending items</Link> : `${period.late.decided} decided`} />
+        <KpiStat label="Readiness" value={blockers.length === 0 ? 'Ready' : `${blockers.length} ${blockers.length === 1 ? 'blocker' : 'blockers'}`}
+          detail={blockers.length === 0 ? 'Nothing blocks a calculation' : blockers.map(blockerLabel).join(', ')} />
+      </KpiStrip>
     </div>
   )
 }
@@ -113,52 +165,43 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   )
 }
 
-/** sc_01 run diagnostics: the target period's latest run (progress, failure, inputs) and what blocks the period. */
 /** A blocker chip: sync health in the error tone (it can clear any moment), structural blockers neutral. */
 export const blockerChip = (blocker: Blocker): string =>
   `px-2 py-0.5 rounded ${blocker.code === 'SYNC_BEHIND' ? 'bg-error-container text-on-error-container' : 'bg-secondary-container text-on-secondary-container'}`
 
-export function Diagnostics({ period, run, canReview }: { readonly period: PeriodRow; readonly run: Resource<RunDetail> | null; readonly canReview: boolean }) {
+/**
+ * Who prepared the target's latest run and from which inputs: reference detail, closed until asked for (sc_01 run
+ * diagnostics). Blockers are in the status band, not repeated here.
+ */
+export function RunDetails({ run, canReview, period }: { readonly run: Resource<RunDetail> | null; readonly canReview: boolean; readonly period: PeriodRow }) {
   const data = run?.data ?? null
   return (
-    <section className={`${SECTION} flex flex-col gap-space-sm`} aria-labelledby="diagnostics-title" data-testid="diagnostics">
-      <div className="flex items-center justify-between gap-space-sm pb-space-sm border-b border-surface-container">
-        <h2 id="diagnostics-title" className={HEADING}>Run diagnostics</h2>
-        {data !== null && <StatusBadge state={data.state} label={RUN_STATE_LABELS[data.state]} />}
-      </div>
-      {run === null && <p className="font-body-sm text-body-sm text-secondary">No run of this period yet.</p>}
-      {run?.error != null && <LoadFailure error={run.error} onRetry={run.reload} section />}
-      {run !== null && run.error === null && data === null && <LoadingState label="Loading the run" />}
-      {data !== null && (
-        <>
-          {isRunning(data.state) && <p role="status" className="font-body-sm text-body-sm text-primary font-medium">{data.progress ?? 'Waiting for a worker'}…</p>}
-          {data.error !== null && <Banner tone="danger" title="The run failed">{data.error.message} ({data.error.code})</Banner>}
-          <dl className="flex flex-col gap-1">
-            <Fact label="Run">{shortId(data.id)}</Fact>
-            <Fact label="Plan version">{`${data.plan_version.plan.name} v${data.plan_version.version}`}</Fact>
-            <Fact label="Prepared by">{data.prepared_by.display_name ?? '—'}</Fact>
-            {data.snapshot !== null && <Fact label="Inputs known at">{formatDateTime(data.snapshot.known_at)}</Fact>}
-            {data.snapshot !== null && <Fact label="Orders · events">{`${data.snapshot.row_counts.orders ?? 0} · ${data.snapshot.row_counts.order_events ?? 0}`}</Fact>}
-            {data.inputs_hash !== null && <Fact label="Inputs hash">{data.inputs_hash}</Fact>}
-          </dl>
-          {canReview && (data.state === 'calculated' || data.state === 'committed') && (
-            <Link className="font-caption text-caption text-primary hover:underline font-semibold" href={reviewPath(period.id, data.id)}>Open the run review</Link>
+    <div data-testid="diagnostics">
+      <h2 className="sr-only">Run diagnostics</h2>
+      <Disclosure summary="Run details" meta={data === null ? undefined : <StatusBadge state={data.state} label={RUN_STATE_LABELS[data.state]} />}>
+        <div className="flex flex-col gap-space-sm">
+          {run === null && <p className="font-body-sm text-body-sm text-secondary">No run of this period yet.</p>}
+          {run?.error != null && <LoadFailure error={run.error} onRetry={run.reload} section />}
+          {run !== null && run.error === null && data === null && <LoadingState label="Loading the run" plain />}
+          {data !== null && (
+            <>
+              {isRunning(data.state) && <p role="status" className="font-body-sm text-body-sm text-primary font-medium">{data.progress ?? 'Waiting for a worker'}…</p>}
+              {data.error !== null && <Banner tone="danger" title="The run failed">{data.error.message} ({data.error.code})</Banner>}
+              <dl className="grid grid-cols-1 md:grid-cols-2 gap-1">
+                <Fact label="Run">{shortId(data.id)}</Fact>
+                <Fact label="Plan version">{`${data.plan_version.plan.name} v${data.plan_version.version}`}</Fact>
+                <Fact label="Prepared by">{data.prepared_by.display_name ?? '—'}</Fact>
+                {data.snapshot !== null && <Fact label="Inputs known at">{formatDateTime(data.snapshot.known_at)}</Fact>}
+                {data.snapshot !== null && <Fact label="Orders · events">{`${data.snapshot.row_counts.orders ?? 0} · ${data.snapshot.row_counts.order_events ?? 0}`}</Fact>}
+                {data.inputs_hash !== null && <Fact label="Inputs hash">{data.inputs_hash}</Fact>}
+              </dl>
+              {canReview && (data.state === 'calculated' || data.state === 'committed') && (
+                <Link className="inline-flex items-center min-h-6 font-body-sm text-body-sm text-primary hover:underline font-semibold" href={reviewPath(period.id, data.id)}>Open the run review</Link>
+              )}
+            </>
           )}
-        </>
-      )}
-      <div className="pt-space-sm border-t border-surface-container flex flex-col gap-2">
-        <h3 className="font-caption text-caption text-secondary uppercase font-semibold">Blockers ({period.blockers.length})</h3>
-        {period.blockers.length === 0 ? <p className="font-body-sm text-body-sm text-secondary">Nothing blocks a calculation of this period.</p> : (
-          <ul className="flex flex-col gap-2">
-            {period.blockers.map((blocker) => (
-              <li key={blocker.code} className="p-space-sm rounded bg-surface-container-low flex items-start gap-3">
-                <span className={`${blockerChip(blocker)} whitespace-nowrap text-[11px] font-data-mono-sm font-semibold mt-0.5`}>{blockerLabel(blocker)}</span>
-                <span className="font-body-sm text-body-sm text-on-surface">{blockerText(blocker)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
+        </div>
+      </Disclosure>
+    </div>
   )
 }

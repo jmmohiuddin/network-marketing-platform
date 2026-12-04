@@ -1,5 +1,12 @@
 # Design implementation guidelines (binding for frontend agents)
 
+> **Update (UI/UX enhancement, December 2026):** structure, navigation, density and copy rules in
+> `engineering/ux-enhancement/STRATEGY.md` now take precedence over sections 1 (precedence) and 6 where they differ: the
+> Stitch tokens and component look stay, but screens are no longer reproduced from their drawings when the audited UX is
+> better served otherwise. Results and open items: `engineering/ux-enhancement/REPORT.md`; the component catalogue is in
+> `apps/web/DESIGN.md`.
+
+
 Status: binding. Applies to every change under `apps/web`.
 Sources: Stitch designs `design/stitch/stitch_complete_ui_screen_design/` (48 files: 38 + 10 added as batch 2 on 2026-11-12), `ledger_integrity/DESIGN.md`, extracted theme `design/stitch/tailwind-theme.json`, `engineering/STITCH_DESIGN_INVENTORY.md`, `engineering/DESIGN_COVERAGE_AND_GAP_REPORT.md`, `engineering/context/UI_UX.md`, spec.json screens.
 

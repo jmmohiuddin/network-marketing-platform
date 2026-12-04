@@ -50,6 +50,33 @@ export function ActivePvDialog({ current, ...props }: ThresholdDialogProps<strin
   )
 }
 
+const LARGE_LINE_ID = 'setting-large-line'
+
+/** D-B3-11 runs.exception_thresholds: a result line at or above this amount is a blocking review exception. */
+export function LargeLineDialog({ current, ...props }: ThresholdDialogProps<{ readonly large_line_minor: string }>) {
+  const [value, setValue] = useState(current?.large_line_minor ?? '')
+  const [error, setError] = useState<string | null>(null)
+  function build() {
+    const found = minorUnitsError(value, 'the amount')
+    setError(found)
+    return found === null ? { value: { large_line_minor: value.trim() }, items: [] } : { items: item(LARGE_LINE_ID, found) }
+  }
+  return (
+    <SettingDialog {...props} settingKey="runs.exception_thresholds" build={build}>
+      <TextInput
+        id={LARGE_LINE_ID}
+        label="Amount from which a result line is a large line"
+        helper="In the minor units of the market currency, for example cents. A calculation result line at or above it stops the run review until someone decides it."
+        inputMode="numeric"
+        data-autofocus
+        value={value}
+        error={error}
+        onChange={(event) => setValue(event.target.value)}
+      />
+    </SettingDialog>
+  )
+}
+
 /** R4 end-of-period threshold orders (compliance.late_order_day). */
 export function LateOrderDayDialog({ current, ...props }: ThresholdDialogProps<number>) {
   const [value, setValue] = useState(current === null ? '' : String(current))

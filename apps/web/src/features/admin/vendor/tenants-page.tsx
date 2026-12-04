@@ -1,26 +1,29 @@
 'use client'
 
-import Link from 'next/link'
 import { useState } from 'react'
 import { Button, LinkButton } from '../../../components/button'
 import { DataTable, type DataTableColumn } from '../../../components/data-table'
-import { FiltersBar } from '../../../components/filters-bar'
-import { Select } from '../../../components/form-field'
-import { Icon } from '../../../components/icon'
 import { PageHeader } from '../../../components/page-header'
 import { StatusBadge } from '../../../components/status-badge'
+import { StatusLine } from '../../../components/status-line'
+import { TabPanel, Tabs } from '../../../components/tabs'
+import { countLabel } from '../../../lib/format'
 import { isNotAvailable } from '../../../lib/messages'
+import { useResource } from '../../../lib/use-resource'
 import { formatDateTime, jobHealthLabel } from '../format'
-import { LoadFailure } from '../page-states'
+import { LoadFailure, useTabParam } from '../page-states'
 import { tableError, usePagedList } from '../resource'
 import type { TenantView } from '../types'
-import { MONO, NoticeCard } from '../ui'
+import { MONO } from '../ui'
 import { RequestSessionDialog } from './request-session-dialog'
 
 const STATES = ['provisioning', 'implementation', 'live', 'archived'] as const
 const STATE_LABELS: Readonly<Record<string, string>> = { provisioning: 'Provisioning', implementation: 'Implementation', live: 'Live', archived: 'Archived' }
 // Only tenants whose staff can decide a support request (support/requests.ts SUPPORTED_TENANT_STATES).
 const SUPPORTED_STATES = new Set(['implementation', 'live'])
+const ID_PREFIX = 'tenants'
+// shortcut: the counts of the status line and the state tabs read the first 200 tenants (by slug); the table pages them.
+const COUNT_PAGE_SIZE = 200
 
 /** sc_39 queue-health cell: a dot and the counts; failed jobs get the danger badge. */
 function JobHealth({ tenant }: { readonly tenant: TenantView }) {
@@ -38,19 +41,10 @@ function columns(onRequest: (tenant: TenantView) => void): readonly DataTableCol
     {
       key: 'tenant',
       header: 'Tenant',
-      cell: (tenant) => (
-        <Link href={`/vendor/tenants/${tenant.id}`} className="flex flex-col rounded hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
-          <span className="font-section-heading text-body-sm font-semibold text-on-surface">{tenant.legal_name}</span>{' '}
-          <span className="font-data-mono-md text-data-mono-md font-semibold text-primary">({tenant.slug})</span>
-        </Link>
-      ),
+      // The row links to the tenant (rowHref): the name is plain text, the slug a second word.
+      cell: (tenant) => <><span className="font-section-heading text-body-sm font-semibold">{tenant.legal_name}</span>{' '}<span className={`${MONO} font-semibold ml-1`}>({tenant.slug})</span></>,
     },
-    {
-      key: 'region',
-      header: 'Region',
-      cell: (tenant) => <span className="flex items-center gap-1 font-caption text-caption"><Icon name="location_on" size={14} className="text-outline" />{tenant.region}</span>,
-    },
-    { key: 'tier', header: 'Isolation tier', cell: (tenant) => <span className="font-caption text-caption bg-surface-container text-on-surface-variant px-1.5 py-0.5 rounded font-medium">{tenant.isolation_tier}</span> },
+    { key: 'region', header: 'Region · tier', cell: (tenant) => <span className="font-caption text-caption">{tenant.region} · {tenant.isolation_tier}</span> },
     { key: 'state', header: 'State', cell: (tenant) => <StatusBadge state={tenant.state} label={STATE_LABELS[tenant.state]} /> },
     { key: 'jobs', header: 'Background jobs', cell: (tenant) => <JobHealth tenant={tenant} /> },
     { key: 'created', header: 'Created', cell: (tenant) => <span className={`${MONO} text-secondary whitespace-nowrap`}>{formatDateTime(tenant.created_at)}</span> },
@@ -58,9 +52,13 @@ function columns(onRequest: (tenant: TenantView) => void): readonly DataTableCol
       key: 'actions',
       header: 'Action',
       align: 'end',
+      phone: 'footer',
+      // What this tenant needs from the vendor: the second approval while it provisions, a support session once it can decide one.
       cell: (tenant) => (SUPPORTED_STATES.has(tenant.state)
         ? <Button size="sm" aria-label={`Request a support session for ${tenant.slug}`} onClick={() => onRequest(tenant)}>Request session</Button>
-        : null),
+        : tenant.state === 'provisioning'
+          ? <LinkButton size="sm" href={`/vendor/tenants/${tenant.id}`} aria-label={`Review and approve ${tenant.slug}`}>Review and approve</LinkButton>
+          : null),
     },
   ]
 }
@@ -74,39 +72,51 @@ function TenantTable({ state, onRequest }: { readonly state: string; readonly on
       columns={columns(onRequest)}
       rows={tenants.rows}
       rowKey={(tenant) => tenant.id}
+      rowHref={(tenant) => `/vendor/tenants/${tenant.id}`}
       loading={tenants.loading}
       error={tableError(tenants)}
-      empty={{ title: state === '' ? 'No tenants yet. Provision the first one.' : 'No tenant is in this state.' }}
+      empty={{
+        title: state === '' ? 'No tenants yet' : 'No tenant is in this state',
+        description: state === '' ? 'A tenant is one customer: its data region, markets and two admins. Provision the first one; another vendor user approves it.' : undefined,
+        icon: 'corporate_fare',
+        action: state === '' ? <LinkButton href="/vendor/provisioning/new" icon="add_circle">Provision tenant</LinkButton> : undefined,
+      }}
       pagination={tenants.pagination}
-      stickyFirstColumn
     />
   )
 }
 
 /** SC-39 Vendor operations console, Tenants (FR-OPS-001): region, tier, state and job health; no business data. */
 export function TenantsPage() {
-  const [state, setState] = useState('')
   const [requesting, setRequesting] = useState<TenantView | null>(null)
+  const counted = useResource<readonly TenantView[]>('/v1/tenants', { limit: COUNT_PAGE_SIZE })
+  const all = counted.data ?? []
+  const byState = (state: string) => all.filter((tenant) => tenant.state === state).length
+  const tabs = [
+    { id: 'all', label: 'All', ...(counted.data === null ? {} : { count: all.length }) },
+    ...STATES.map((state) => ({ id: state, label: STATE_LABELS[state] ?? state, ...(counted.data === null ? {} : { count: byState(state) }), ...(state === 'provisioning' && byState(state) > 0 ? { tone: 'attention' as const } : {}) })),
+  ]
+  const [tab, selectTab] = useTabParam(tabs)
+  const waiting = byState('provisioning')
+  const failedJobs = all.filter((tenant) => tenant.job_health.failed > 0).length
   return (
     <>
       <PageHeader
         title="Tenants"
-        display
-        summary="Every tenant with its data region, isolation tier, state and background-job health."
+        summary="Every tenant with its data region, state and background-job health. This console shows operational metadata only: business data needs a support session the tenant approves."
         actions={<LinkButton href="/vendor/provisioning/new" variant="primary" icon="add_circle" data-testid="primary-action">Provision tenant</LinkButton>}
       />
-      <NoticeCard icon="verified_user" heading="h2" title="No standing access to tenant data">
-        This console shows operational metadata only. Tenant business data needs a support session the tenant approves.
-      </NoticeCard>
-      <FiltersBar label="Filter tenants">
-        <Select
-          label="State"
-          value={state}
-          options={[{ value: '', label: 'All states' }, ...STATES.map((value) => ({ value, label: STATE_LABELS[value] ?? value }))]}
-          onChange={(event) => setState(event.target.value)}
-        />
-      </FiltersBar>
-      <TenantTable key={state} state={state} onRequest={setRequesting} />
+      {counted.data !== null && (
+        <StatusLine tone={waiting > 0 || failedJobs > 0 ? 'attention' : 'neutral'} icon="corporate_fare">
+          {countLabel(all.length, 'tenant')}{all.length >= COUNT_PAGE_SIZE && ' on this page'} · {waiting > 0 ? `${waiting} waiting for a second vendor user` : 'none waiting for a second vendor user'} · {failedJobs > 0 ? `${countLabel(failedJobs, 'tenant')} with failed jobs` : 'no failed jobs'}
+        </StatusLine>
+      )}
+      <div data-testid="card">
+        <Tabs label="Tenants by state" idPrefix={ID_PREFIX} tabs={tabs} selected={tab} onSelect={selectTab} phoneSelect />
+        <TabPanel idPrefix={ID_PREFIX} tabId={tab}>
+          <TenantTable key={tab} state={tab === 'all' ? '' : tab} onRequest={setRequesting} />
+        </TabPanel>
+      </div>
       {requesting !== null && <RequestSessionDialog tenant={requesting} onClose={() => setRequesting(null)} onRequested={() => setRequesting(null)} />}
     </>
   )

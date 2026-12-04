@@ -1,0 +1,21 @@
+import { createRequire } from 'node:module'
+import fs from 'node:fs'
+const require = createRequire('/home/user/network-marketing-platform/package.json')
+const { chromium } = require('@playwright/test')
+const { install } = await import(new URL('./portal-install.mjs', import.meta.url).href)
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome' })
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: JSON.parse(fs.readFileSync('state/portal-member.json', 'utf8')) })
+await install(ctx)
+const page = await ctx.newPage()
+await page.goto('http://127.0.0.1:3101/portal', { waitUntil: 'networkidle' })
+// slow the RSC navigation request by 3 s (≈ a slow mobile line) and look at the screen 1.2 s after the tap
+await ctx.route((u) => u.searchParams.has('_rsc') || /\/portal\/earnings/.test(u.pathname), async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue() })
+const t0 = Date.now()
+await page.getByRole('link', { name: 'Earnings' }).last().tap()
+await page.waitForTimeout(1200)
+const state = await page.evaluate(() => ({ path: location.pathname, h1: document.querySelector('h1')?.textContent, busy: !!document.querySelector('[aria-busy=true]'), progress: !!document.querySelector('[role=progressbar]'), activeNav: [...document.querySelectorAll('nav a[aria-current]')].map((a) => a.textContent.trim()) }))
+console.log('1.2s after tap', JSON.stringify(state))
+await page.screenshot({ path: 'shots/portal-e/flows/tap-pending-1200ms.m390.png' })
+await page.waitForTimeout(3000)
+console.log('4.2s', JSON.stringify(await page.evaluate(() => ({ path: location.pathname, h1: document.querySelector('h1')?.textContent }))), Date.now() - t0)
+await browser.close()

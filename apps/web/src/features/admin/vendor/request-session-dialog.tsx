@@ -5,9 +5,10 @@ import { useApi } from '../../../components/api-provider'
 import { Checkbox, FieldError, Select, TextInput } from '../../../components/form-field'
 import type { SummaryItem } from '../../../components/error-summary'
 import { useToast } from '../../../components/toast'
+import { countLabel } from '../../../lib/format'
 import { errorMessage } from '../../../lib/messages'
 import { requiredError } from '../../../lib/validation'
-import { durationLabel, requestableScopes, supportApproverText, supportScopeLabel } from '../format'
+import { durationLabel, groupSupportScopes, requestableScopes, supportApproverRoles, supportScopeLabel } from '../format'
 import { FormDialog, TextAreaField } from '../form-dialog'
 import { useResource } from '../../../lib/use-resource'
 import type { TenantView } from '../types'
@@ -63,6 +64,10 @@ export function RequestSessionDialog({ tenant, onClose, onRequested }: RequestSe
   function toggle(permission: string, checked: boolean) {
     setScope((current) => new Set(checked ? [...current, permission] : [...current].filter((item) => item !== permission)))
   }
+  /** Chooses or clears every area of one group. */
+  function setGroup(members: readonly string[], checked: boolean) {
+    setScope((current) => new Set(checked ? [...current, ...members] : [...current].filter((item) => !members.includes(item))))
+  }
   function submit(idempotencyKey: string) {
     const found = {
       tenant: tenantId === '' ? 'Choose the tenant.' : null,
@@ -114,13 +119,39 @@ export function RequestSessionDialog({ tenant, onClose, onRequested }: RequestSe
         {errors.scope && <FieldError id={`${SCOPE_ID}-error`} message={errors.scope} />}
         {limits.loading && <p className={NOTE}>Loading the areas you may ask for…</p>}
         {limits.error !== null && <FieldError message={errorMessage(limits.error)} />}
-        <div className={CHECK_GRID}>
-          {scopes.map((permission) => (
-            <Checkbox
-              key={permission} label={supportScopeLabel(permission)} helper={supportApproverText(permission)}
-              checked={scope.has(permission)} onChange={(event) => toggle(permission, event.target.checked)}
-            />
-          ))}
+        <p className="font-body-sm text-body-sm text-on-surface font-semibold" role="status">{scope.size === 0 ? 'No area chosen yet' : `${countLabel(scope.size, 'area')} chosen`}</p>
+        <div className="flex flex-col gap-space-md">
+          {groupSupportScopes(scopes).map(({ group, scopes: members }) => {
+            const chosen = members.filter((permission) => scope.has(permission)).length
+            const approvers = [...new Set(members.flatMap(supportApproverRoles))]
+            // The approver is said once per group. Only in a group that mixes approvable and unapprovable areas is the
+            // exception marked on its own area; a group where nobody can approve says so once and marks nothing.
+            const nobody = approvers.length === 0
+            const noteId = `${SCOPE_ID}-${group.replace(/\W+/g, '-').toLowerCase()}-note`
+            return (
+              <fieldset key={group} aria-describedby={noteId} className="flex flex-col gap-space-xs min-w-0 p-space-sm rounded bg-surface-container-low">
+                <legend className="font-section-heading text-section-heading text-on-surface px-1">{group}</legend>
+                <p id={noteId} className="font-caption text-caption text-secondary">
+                  {nobody
+                    ? 'No base role can approve these areas: the tenant needs a role that decides vendor access and holds them.'
+                    : `${approvers.join(', ')} ${approvers.length === 1 ? 'approves' : 'approve'} these areas${members.some((permission) => supportApproverRoles(permission).length === 0) ? ', except where marked' : ''}.`}
+                </p>
+                <Checkbox
+                  label={`Select all in ${group}`} checked={chosen === members.length}
+                  onChange={(event) => setGroup(members, event.target.checked)}
+                />
+                <div className={CHECK_GRID}>
+                  {members.map((permission) => (
+                    <Checkbox
+                      key={permission} label={supportScopeLabel(permission)}
+                      helper={!nobody && supportApproverRoles(permission).length === 0 ? 'No base role can approve this: the tenant needs a role that holds this area.' : undefined}
+                      checked={scope.has(permission)} onChange={(event) => toggle(permission, event.target.checked)}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            )
+          })}
         </div>
       </fieldset>
       <TextInput
@@ -128,7 +159,7 @@ export function RequestSessionDialog({ tenant, onClose, onRequested }: RequestSe
         label="Duration in minutes"
         helper={limits.data === null
           ? 'The window starts when the tenant approves.'
-          : `Up to ${limits.data.max_minutes} minutes (${durationLabel(limits.data.max_minutes)}). The window starts when the tenant approves.`}
+          : `Up to ${limits.data.max_minutes} minutes. The window starts when the tenant approves.`}
         inputMode="numeric"
         value={minutes}
         error={errors.minutes}
