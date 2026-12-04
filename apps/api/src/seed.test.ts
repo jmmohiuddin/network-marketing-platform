@@ -295,8 +295,22 @@ describe('seed', () => {
 
     expect(() => assertSeedable('production', remote, false, true)).not.toThrow()
     expect(() => assertSeedable('production', remote, true, true)).toThrow('refuses SEED_PASSWORD on staging')
+    expect(() => assertSeedable('production', remote, true, true, false)).toThrow('NMP_ALLOW_STAGING_KNOWN_PASSWORD=yes')
+    expect(() => assertSeedable('production', remote, true, true, true)).not.toThrow()
+    expect(() => assertSeedable('production', remote, true, false, true)).toThrow('production')
     expect(() => assertSeedable('production', remote, false)).toThrow('production')
     expect(() => assertSeedable('test', remote, false)).toThrow('refuses the database server at 172.18.0.2')
+  })
+
+  test('a staging seed with the third key uses the chosen password and refuses a short one', async () => {
+    await resetApiDb()
+    const lines: string[] = []
+
+    await expect(seed(testConfig({ NODE_ENV: 'production' }), 'short', () => undefined, true, true)).rejects.toThrow('shorter than 12')
+    await seed(testConfig({ NODE_ENV: 'production' }), 'Staging-Chosen-Pa55', (line) => lines.push(line), true, true)
+
+    expect(lines.filter((line) => line.startsWith('acme: '))).toHaveLength(14)
+    expect(lines.some((line) => line.includes('Staging-Chosen-Pa55'))).toBe(false)
   })
 
   test('a staging seed prints the vendor authenticator URIs and the generated password', async () => {

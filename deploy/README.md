@@ -41,5 +41,10 @@ No accounts exist. Create the first vendor operator (prints a one-time password-
 `docker compose exec -e NMP_ALLOW_VENDOR_BOOTSTRAP=yes api /app/node_modules/.bin/tsx src/scripts/create-vendor-user.ts --email you@example.com --i-understand`
 Invitation mails are written as `.eml` files to the `appdata` volume (`/data/mail`), not sent.
 
+## Staging accounts with a password you choose (synthetic data only)
+The staging seed creates the two vendor operators and the 14 staff accounts of `acme` and `globex` (30 accounts), with a generated password printed once. To choose one shared password instead, all three keys are required (a copied command alone is not enough), and the password must have at least 12 characters:
+`docker compose exec -e NMP_ALLOW_STAGING_SEED=yes -e NMP_ALLOW_STAGING_KNOWN_PASSWORD=yes -e SEED_PASSWORD='<your password>' api /app/node_modules/.bin/tsx src/seed.ts --i-understand`
+Every seeded account then shares that password, so keep it out of git and chat, use staging with synthetic data only, and change or remove the accounts afterwards. Existing accounts keep their password (the seed is idempotent). Vendor operators still get a random authenticator secret, printed once; staff enrol theirs at first sign-in. The portal members and the fixture markets (acme NL/DE/AT) exist only in the local `nmp_e2e` database and are not seeded here.
+
 ## Not production
 In-app auth (no external IdP), no SMTP, no backups of the `pgdata` volume yet. Use synthetic data only.
